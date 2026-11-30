@@ -35,15 +35,19 @@ let totalKeystrokes = 0;
 let timerId = null;
 
 function generateText() {
-  const text = TEXTS[Math.floor(Math.random() * TEXTS.length)];
-  return text;
+  // Avoid reusing the exact same text twice in a row
+  let idx = Math.floor(Math.random() * TEXTS.length);
+  if (TEXTS.length > 1 && TEXTS[idx] === target) {
+    idx = (idx + 1 + Math.floor(Math.random() * (TEXTS.length - 1))) % TEXTS.length;
+  }
+  return TEXTS[idx];
 }
 
 function renderText() {
   textEl.innerHTML = "";
   spans = chars.map((ch, i) => {
     const span = document.createElement("span");
-    span.textContent = ch === " " ? "\u00A0" : ch;
+    span.textContent = ch === " " ? " " : ch;
     if (i < pos) {
       if (status[i] === 1) span.classList.add("done");
       else span.classList.add("wrong");
@@ -174,8 +178,20 @@ inputEl.addEventListener("keydown", (e) => {
 cardEl.addEventListener("click", () => inputEl.focus());
 
 restartBtn.addEventListener("click", reset);
-resultsClose.addEventListener("click", () => resultsModal.classList.remove("show"));
+resultsClose.addEventListener("click", reset);
 resultsRestart.addEventListener("click", reset);
+
+// Close (and reset) when clicking on the backdrop
+resultsModal.addEventListener("click", (e) => {
+  if (e.target === resultsModal) reset();
+});
+
+// Close (and reset) with Escape
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && resultsModal.classList.contains("show")) {
+    reset();
+  }
+});
 
 window.addEventListener("resize", () => {
   // recompute caret position after layout changes
