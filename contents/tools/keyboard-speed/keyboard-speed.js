@@ -9,6 +9,7 @@ const caretEl = document.getElementById("typing-caret");
 const cardEl = document.getElementById("typing-card");
 const inputEl = document.getElementById("typing-input");
 const restartBtn = document.getElementById("restart-btn");
+const changeTextBtn = document.getElementById("change-text-btn");
 const resultsModal = document.getElementById("results-modal");
 const resultsClose = document.getElementById("results-close");
 const resultsRestart = document.getElementById("results-restart");
@@ -100,6 +101,7 @@ function reset() {
   started = false;
   finished = false;
   startTime = 0;
+  restartBtn.disabled = true;
   correctKeystrokes = 0;
   totalKeystrokes = 0;
   if (timerId) {
@@ -110,6 +112,25 @@ function reset() {
   updateLiveStats();
   resultsModal.classList.remove("show");
   // focus input shortly
+  setTimeout(() => inputEl.focus(), 50);
+}
+
+function restartCurrentText() {
+  pos = 0;
+  status = new Array(chars.length).fill(0);
+  started = false;
+  finished = false;
+  startTime = 0;
+  restartBtn.disabled = true;
+  correctKeystrokes = 0;
+  totalKeystrokes = 0;
+  if (timerId) {
+    clearInterval(timerId);
+    timerId = null;
+  }
+  renderText();
+  updateLiveStats();
+  resultsModal.classList.remove("show");
   setTimeout(() => inputEl.focus(), 50);
 }
 
@@ -138,6 +159,7 @@ function startTimer() {
   started = true;
   startTime = performance.now();
   timerId = setInterval(updateLiveStats, 200);
+  restartBtn.disabled = false;
 }
 
 inputEl.addEventListener("input", (e) => {
@@ -177,7 +199,11 @@ inputEl.addEventListener("keydown", (e) => {
 
 cardEl.addEventListener("click", () => inputEl.focus());
 
-restartBtn.addEventListener("click", reset);
+restartBtn.addEventListener("click", () => {
+  if (restartBtn.disabled) return;
+  restartCurrentText();
+});
+changeTextBtn.addEventListener("click", reset);
 resultsClose.addEventListener("click", reset);
 resultsRestart.addEventListener("click", reset);
 
