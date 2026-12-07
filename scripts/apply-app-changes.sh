@@ -365,4 +365,81 @@ else:
     print("style.css: Suggestions styles removed.")
 PYEOF
 
+WEB_DIR="$WEB_DIR" python3 - <<'PYEOF'
+import os
+import re
+
+path = os.path.join(os.environ["WEB_DIR"], "tools", "note", "note.html")
+if not os.path.isfile(path):
+    print("(skipped) tools/note/note.html not found in the web copy.")
+    raise SystemExit(0)
+
+with open(path, encoding="utf-8") as f:
+    raw = f.read()
+
+match = re.search(r'[ \t]*<div\b[^>]*\bid="storage-modal"[^>]*>', raw, re.IGNORECASE)
+if not match:
+    print("note: no data-loss warning modal found, nothing to do.")
+    raise SystemExit(0)
+
+# Walk to the matching closing tag so the sibling modals stay intact.
+depth = 0
+end = -1
+for tag in re.finditer(r'</?div\b[^>]*>', raw[match.start():], re.IGNORECASE):
+    if tag.group(0).startswith("</"):
+        depth -= 1
+        if depth == 0:
+            end = match.start() + tag.end()
+            break
+    else:
+        depth += 1
+
+if end == -1:
+    print("note: malformed data-loss warning modal, nothing to do.")
+    raise SystemExit(0)
+
+# Swallow the blank line that followed the removed modal, if any.
+if raw[end:end + 2] == "\n\n":
+    end += 2
+new = raw[:match.start()] + raw[end:]
+
+if new == raw:
+    print("note: no data-loss warning modal found, nothing to do.")
+else:
+    with open(path, "w", encoding="utf-8", newline="") as f:
+        f.write(new)
+    print("note: data-loss warning modal removed.")
+PYEOF
+
+WEB_DIR="$WEB_DIR" python3 - <<'PYEOF'
+import os
+import re
+
+path = os.path.join(os.environ["WEB_DIR"], "tools", "note", "note.js")
+if not os.path.isfile(path):
+    print("(skipped) tools/note/note.js not found in the web copy.")
+    raise SystemExit(0)
+
+with open(path, encoding="utf-8") as f:
+    raw = f.read()
+
+new = re.sub(
+    r'\nfunction setupStorageModal\(\) \{.*?\n\}\n',
+    "\n",
+    raw,
+    flags=re.DOTALL,
+)
+new = re.sub(r'\n[ \t]*setupStorageModal\(\);\n', "\n", new)
+new = re.sub(r'\n[ \t]*storageModal: document\.getElementById\("storage-modal"\),', "", new)
+new = re.sub(r'\n[ \t]*modalCloseBtn: document\.getElementById\("modal-close-btn"\),', "", new)
+new = re.sub(r'\n[ \t]*dontShowCheckbox: document\.getElementById\("modal-dont-show"\),', "", new)
+
+if new == raw:
+    print("note.js: no data-loss warning modal logic found, nothing to do.")
+else:
+    with open(path, "w", encoding="utf-8", newline="") as f:
+        f.write(new)
+    print("note.js: data-loss warning modal logic removed.")
+PYEOF
+
 echo "OK: app changes applied"
