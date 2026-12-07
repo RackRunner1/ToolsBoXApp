@@ -263,4 +263,35 @@ else:
     print("index: seasonal card marker removed.")
 PYEOF
 
+WEB_DIR="$WEB_DIR" python3 - <<'PYEOF'
+import os
+import re
+
+path = os.path.join(os.environ["WEB_DIR"], "ui", "include.js")
+if not os.path.isfile(path):
+    print("(skipped) ui/include.js not found in the web copy.")
+    raise SystemExit(0)
+
+with open(path, encoding="utf-8") as f:
+    raw = f.read()
+
+# Drop the tool catalog, suggestion mapping and renderer, from the
+# "Suggestions" comment up to the main includeHTML() function.
+new = re.sub(
+    r'// Tool metadata used by the "Suggestions" panel.*?(?=\nasync function includeHTML\()',
+    "",
+    raw,
+    flags=re.DOTALL,
+)
+# Drop the call that injects the Suggestions panel on every tool page.
+new = re.sub(r'\n[ \t]*renderToolSuggestions\(\);\n', "", new)
+
+if new == raw:
+    print("include.js: no Suggestions panel found, nothing to do.")
+else:
+    with open(path, "w", encoding="utf-8", newline="") as f:
+        f.write(new)
+    print("include.js: Suggestions cards removed.")
+PYEOF
+
 echo "OK: app changes applied"
