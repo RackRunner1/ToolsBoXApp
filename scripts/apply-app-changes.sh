@@ -294,4 +294,75 @@ else:
     print("include.js: Suggestions cards removed.")
 PYEOF
 
+WEB_DIR="$WEB_DIR" python3 - <<'PYEOF'
+import os
+import re
+
+path = os.path.join(os.environ["WEB_DIR"], "style.css")
+if not os.path.isfile(path):
+    print("(skipped) style.css not found in the web copy.")
+    raise SystemExit(0)
+
+with open(path, encoding="utf-8") as f:
+    raw = f.read()
+
+marker = "/* Suggestions panel shown at the bottom of every tool page. */"
+start = raw.find(marker)
+if start == -1:
+    print("style.css: no Suggestions styles found, nothing to do.")
+    raise SystemExit(0)
+
+def block_end(text, open_brace):
+    depth = 0
+    for i in range(open_brace, len(text)):
+        if text[i] == "{":
+            depth += 1
+        elif text[i] == "}":
+            depth -= 1
+            if depth == 0:
+                return i + 1
+    return None
+
+# Walk the consecutive top-level rules for the Suggestions panel (selectors
+# plus their media queries) until another unrelated rule starts.
+pos = start
+end = start
+while True:
+    ws = pos
+    while ws < len(raw) and raw[ws] in " \t\r\n":
+        ws += 1
+    if ws >= len(raw):
+        break
+
+    open_brace = raw.find("{", ws)
+    if open_brace == -1:
+        break
+
+    close = block_end(raw, open_brace)
+    if close is None:
+        break
+
+    prelude = raw[ws:open_brace].lower()
+    block = raw[ws:close]
+    is_suggestion = "suggestion" in prelude or (
+        prelude.lstrip().startswith("@media") and "suggestion" in block
+    )
+    if not is_suggestion:
+        break
+
+    end = close
+    pos = close
+
+before = raw[:start].rstrip()
+after = raw[end:].lstrip()
+new = before + ("\n\n" + after if after else "\n")
+
+if new == raw:
+    print("style.css: no Suggestions styles found, nothing to do.")
+else:
+    with open(path, "w", encoding="utf-8", newline="") as f:
+        f.write(new)
+    print("style.css: Suggestions styles removed.")
+PYEOF
+
 echo "OK: app changes applied"
