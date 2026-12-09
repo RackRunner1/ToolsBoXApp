@@ -275,16 +275,91 @@ if not os.path.isfile(path):
 with open(path, encoding="utf-8") as f:
     raw = f.read()
 
-# Drop the tool catalog, suggestion mapping and renderer, from the
-# "Suggestions" comment up to the main includeHTML() function.
-new = re.sub(
+def remove_declaration(text, needle):
+    """Remove a JS function/const declaration (and its doc comment) by name."""
+    pattern = re.compile(
+        r'(?:^[ \t]*//[^\n]*\r?\n)*' + re.escape(needle), re.MULTILINE
+    )
+    match = pattern.search(text)
+    if not match:
+        return text
+
+    brace = text.find("{", match.end())
+    if brace == -1:
+        return text
+
+    depth = 0
+    end = -1
+    for i in range(brace, len(text)):
+        if text[i] == "{":
+            depth += 1
+        elif text[i] == "}":
+            depth -= 1
+            if depth == 0:
+                end = i + 1
+                break
+    if end == -1:
+        return text
+
+    # Swallow the rest of the line so the removal leaves clean spacing.
+    line_end = text.find("\n", end)
+    if line_end != -1:
+        end = line_end + 1
+
+    new = text[: match.start()] + text[end:]
+    return re.sub(r"\n{3,}", "\n\n", new)
+
+new = raw
+legacy_layout = False
+
+# Legacy layout (fixed catalog + suggestion tables living in include.js).
+legacy = re.sub(
     r'// Tool metadata used by the "Suggestions" panel.*?(?=\nasync function includeHTML\()',
     "",
-    raw,
+    new,
     flags=re.DOTALL,
 )
-# Drop the call that injects the Suggestions panel on every tool page.
-new = re.sub(r'\n[ \t]*renderToolSuggestions\(\);\n', "", new)
+if legacy != new:
+    new = legacy
+    legacy_layout = True
+else:
+    # Catalog-based layout: the catalog loader stays because the navbar
+    # search also uses it, only the suggestion metadata and renderer go away.
+    for declaration in (
+        "function renderToolSuggestions",
+        "function getCurrentTool",
+        "const TOOL_LAYOUTS",
+    ):
+        new = remove_declaration(new, declaration)
+
+# Drop the call (and its leading comment) that injects the panel.
+new = re.sub(
+    r'(?:^[ \t]*//[^\n]*\r?\n)*^[ \t]*renderToolSuggestions\([^;]*\);[ \t]*\r?\n',
+    "",
+    new,
+    flags=re.MULTILINE,
+)
+
+if not legacy_layout:
+    new = new.replace(
+        '// same promise is reused by the navbar search and the "Suggestions" panel so\n'
+        "// the file is fetched once per page.",
+        "// same promise is reused by the navbar search so the file is fetched once\n"
+        "// per page.",
+    )
+    # The local catalog promise was only kept alive by renderToolSuggestions().
+    new = re.sub(
+        r'^[ \t]*const catalogPromise = loadToolCatalog\(\);\r?\n\r?\n',
+        "",
+        new,
+        flags=re.MULTILINE,
+    )
+
+if re.search(r"renderToolSuggestions\s*\(|suggestions-panel", new):
+    raise SystemExit(
+        "include.js: the Suggestions panel could not be removed automatically. "
+        "Update scripts/apply-app-changes.sh for the new source layout."
+    )
 
 if new == raw:
     print("include.js: no Suggestions panel found, nothing to do.")
