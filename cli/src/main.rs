@@ -1,74 +1,24 @@
 
+mod ui;
 mod win;
 
-use std::io::{IsTerminal, Write};
 use std::process::Command;
+
+use ui::Ui;
 
 const API_URL: &str = "https://api.github.com/repos/RackRunner1/ToolsBoXApp/releases/latest";
 
-const BANNER_INDENT: &str = "    ";
-const TEXT_INDENT: &str = "            ";
-
-const BANNER: &str = r"████████╗ ██████╗  ██████╗ ██╗     ███████╗██████╗  ██████╗ ██╗  ██╗ █████╗ ██████╗ ██████╗ 
-╚══██╔══╝██╔═══██╗██╔═══██╗██║     ██╔════╝██╔══██╗██╔═══██╗╚██╗██╔╝██╔══██╗██╔══██╗██╔══██╗
-   ██║   ██║   ██║██║   ██║██║     ███████╗██████╔╝██║   ██║ ╚███╔╝ ███████║██████╔╝██████╔╝
-   ██║   ██║   ██║██║   ██║██║     ╚════██║██╔══██╗██║   ██║ ██╔██╗ ██╔══██║██╔═══╝ ██╔═══╝ 
-   ██║   ╚██████╔╝╚██████╔╝███████╗███████║██████╔╝╚██████╔╝██╔╝ ██╗██║  ██║██║     ██║     
-   ╚═╝    ╚═════╝  ╚═════╝ ╚══════╝╚══════╝╚═════╝  ╚═════╝ ╚═╝  ╚═╝╚═╝  ╚═╝╚═╝     ╚═╝     ";
-
-fn print_banner() {
-    println!();
-    println!();
-    for line in BANNER.lines() {
-        println!("{BANNER_INDENT}{line}");
-    }
-    println!();
-}
-
-struct Progress {
-    tty: bool,
-}
-
-impl Progress {
-    fn new() -> Self {
-        Self {
-            tty: std::io::stdout().is_terminal(),
-        }
-    }
-
-    fn set(&self, pct: u8) {
-        if self.tty {
-            print!("\r{TEXT_INDENT}{}", progress_line(pct));
-            std::io::stdout().flush().ok();
-        }
-        else {
-            println!("{TEXT_INDENT}{}", progress_line(pct));
-        }
-    }
-
-    fn finish(&self) {
-        if self.tty {
-            print!("\r{:width$}\r", "", width = TEXT_INDENT.len() + 40);
-            std::io::stdout().flush().ok();
-        }
-    }
-}
-
-fn progress_line(pct: u8) -> String {
-    const WIDTH: usize = 30;
-    let pct = pct.min(100);
-    let filled = pct as usize * WIDTH / 100;
-    format!(
-        "{}{} {pct:>3}%",
-        "█".repeat(filled),
-        "░".repeat(WIDTH - filled)
-    )
-}
-
-fn fail(bar: &Progress, message: String) -> i32 {
-    bar.finish();
-    eprintln!("{TEXT_INDENT}{message}");
+fn finish_error(ui: &Ui, outro: &str, message: &str) -> i32 {
+    ui.error(message);
+    ui.outro(outro);
     1
+}
+
+fn require_sudo(ui: &Ui) -> Result<(), String> {
+    if is_root() {
+        return Ok(());
+    }
+    ui.password("Sudo Password", sudo_auth)
 }
 
 fn main() {
@@ -715,23 +665,36 @@ fn package_manager(kind: PkgKind) -> Result<Manager, String> {
     }
 }
 
-fn sudo_auth(prog: &str, op: &str) -> Result<(), String> {
+fn sudo_auth() -> Result<(), String> {
     if is_root() {
         return Ok(());
     }
     if !has_tool("sudo") {
         return Err("root privileges are required: run as root or install sudo.".to_string());
     }
-    let status = Command::new("sudo").arg("-v").status().map_err(|error| {
-        if error.kind() == std::io::ErrorKind::NotFound {
-            "sudo is required but not installed.".to_string()
-        }
-        else {
-            format!("cannot run sudo: {error}")
-        }
-    })?;
-    if !status.success() {
-        return Err(format!("{prog} {op}: sudo authentication failed."));
+    let output = Command::new("sudo")
+        .arg("-v")
+        .stdin(std::process::Stdio::inherit())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped())
+        .output()
+        .map_err(|error| {
+            if error.kind() == std::io::ErrorKind::NotFound {
+                "sudo is required but not installed.".to_string()
+            }
+            else {
+                format!("cannot run sudo: {error}")
+            }
+        })?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let reason = stderr
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+            .last()
+            .unwrap_or("authentication failed");
+        return Err(format!("Sudo Password: {reason}"));
     }
     Ok(())
 }
@@ -798,44 +761,58 @@ fn cmd_version(prog: &str) -> i32 {
     }
 }
 
+fn release_version_or_tag(tag: &str, url: &str) -> String {
+    release_version(url).unwrap_or_else(|| tag.trim_start_matches(['v', 'V']).to_string())
+}
+
 fn cmd_update(prog: &str) -> i32 {
     if cfg!(windows) {
         return win::update(prog);
     }
+
+    let ui = Ui::new("Upgrade");
+    ui.step("Using method: GitHub Direct Download");
+
     let (package, kind) = match installed_package() {
         Ok(pair) => pair,
         Err(error) => {
-            eprintln!("{prog} update: {error}");
-            return 1;
+            return finish_error(&ui, "Upgrade failed", &format!("{prog} update: {error}"));
         }
     };
 
     let (doc, tag, url) = match fetch_latest(prog, "update", kind) {
         Ok(triple) => triple,
-        Err(error) => {
-            eprintln!("{error}");
-            return 1;
-        }
+        Err(error) => return finish_error(&ui, "Upgrade failed", &error),
     };
 
-    if let Some(latest) = release_version(&url) {
-        if let Ok(current) = installed_version(&package, kind) {
+    let latest = release_version_or_tag(&tag, &url);
+    match installed_version(&package, kind) {
+        Ok(current) => {
             if !is_newer(&latest, &current) {
-                print_banner();
-                println!("{TEXT_INDENT}You are already on the latest version of TBXA.");
+                ui.warn(&format!(
+                    "ToolsBoXApp upgrade skipped: {current} is already installed"
+                ));
+                ui.outro("Done");
                 return 0;
             }
+            ui.step(&format!("From {current} → {latest}"));
+        }
+        Err(_) => {
+            ui.step(&format!("Installing version {latest}"));
         }
     }
 
-    if let Err(error) = sudo_auth(prog, "update") {
-        eprintln!("{error}");
-        return 1;
+    if let Err(error) = require_sudo(&ui) {
+        return finish_error(&ui, "Upgrade failed", &error);
     }
 
-    print_banner();
+    if let Err(error) = install_release(&ui, "update", &doc, kind, &tag, &url) {
+        return finish_error(&ui, "Upgrade failed", &format!("{prog} update: {error}"));
+    }
 
-    install_release(prog, "update", &doc, kind, &tag, &url)
+    ui.success("Upgrade complete");
+    ui.outro("Done");
+    0
 }
 
 fn fetch_latest(prog: &str, op: &str, kind: PkgKind) -> Result<(String, String, String), String> {
@@ -849,44 +826,77 @@ fn cmd_reinstall(prog: &str) -> i32 {
     if cfg!(windows) {
         return win::reinstall(prog);
     }
+
+    let ui = Ui::new("Reinstall");
+    ui.step("Using method: GitHub Direct Download");
+
     let kind = match installed_package() {
         Ok((_, kind)) => kind,
         Err(error) => {
-            eprintln!("{prog} reinstall: {error}");
-            return 1;
+            return finish_error(
+                &ui,
+                "Reinstall failed",
+                &format!("{prog} reinstall: {error}"),
+            );
         }
     };
-
-    if let Err(error) = sudo_auth(prog, "reinstall") {
-        eprintln!("{error}");
-        return 1;
-    }
-
-    print_banner();
 
     let (doc, tag, url) = match fetch_latest(prog, "reinstall", kind) {
         Ok(triple) => triple,
-        Err(error) => {
-            eprintln!("{error}");
-            return 1;
-        }
+        Err(error) => return finish_error(&ui, "Reinstall failed", &error),
     };
-    install_release(prog, "reinstall", &doc, kind, &tag, &url)
+
+    let latest = release_version_or_tag(&tag, &url);
+    ui.step(&format!("Reinstalling version {latest}"));
+
+    if let Err(error) = require_sudo(&ui) {
+        return finish_error(&ui, "Reinstall failed", &error);
+    }
+
+    if let Err(error) = install_release(&ui, "reinstall", &doc, kind, &tag, &url) {
+        return finish_error(&ui, "Reinstall failed", &format!("{prog} reinstall: {error}"));
+    }
+
+    ui.success("Reinstall complete");
+    ui.outro("Done");
+    0
+}
+
+fn verify_download(
+    doc: &str,
+    dest: &std::path::Path,
+    file_name: &str,
+    tag: &str,
+    op: &str,
+    hash: impl FnOnce(&std::path::Path) -> Result<String, String>,
+) -> Result<(), String> {
+    let sums_url = find_checksums_url(doc).ok_or_else(|| {
+        format!("no checksums.txt asset in release {tag}; refusing an unverifiable download.")
+    })?;
+    let sums_dest = std::env::temp_dir().join(format!(
+        "tbxa-{op}-{}-checksums.txt",
+        std::process::id()
+    ));
+    if let Err(error) = download_file(&sums_url, &sums_dest) {
+        let _ = std::fs::remove_file(&sums_dest);
+        return Err(error);
+    }
+    let sums = std::fs::read_to_string(&sums_dest);
+    let _ = std::fs::remove_file(&sums_dest);
+    let sums = sums.map_err(|error| format!("cannot read checksums.txt: {error}"))?;
+    let actual = hash(dest)?;
+    check_sha256(&sums, file_name, &actual)
 }
 
 fn install_release(
-    prog: &str,
+    ui: &Ui,
     op: &str,
     doc: &str,
     kind: PkgKind,
     tag: &str,
     url: &str,
-) -> i32 {
-    let bar = Progress::new();
-    let manager = match package_manager(kind) {
-        Ok(manager) => manager,
-        Err(error) => return fail(&bar, format!("{prog} {op}: {error}")),
-    };
+) -> Result<(), String> {
+    let manager = package_manager(kind)?;
 
     let default_name = match kind {
         PkgKind::Deb => format!("toolsboxapp-{op}.deb"),
@@ -898,121 +908,75 @@ fn install_release(
         "tbxa-{op}-{}-{file_name}",
         std::process::id()
     ));
-    bar.set(10);
-    if let Err(error) = download_file(url, &dest) {
-        return fail(&bar, format!("{prog} {op}: {error}"));
-    }
-    bar.set(50);
 
-    let sums_url = match find_checksums_url(doc) {
-        Some(url) => url,
-        None => {
-            return fail(
-                &bar,
-                format!("{prog} {op}: no checksums.txt asset in release {tag}; refusing an unverifiable package."),
-            );
-        }
-    };
-    let sums_dest = std::env::temp_dir().join(format!(
-        "tbxa-{op}-{}-checksums.txt",
-        std::process::id()
-    ));
-    if let Err(error) = download_file(&sums_url, &sums_dest) {
-        return fail(&bar, format!("{prog} {op}: {error}"));
+    let downloaded = ui.spinner(&format!("Downloading {file_name}"), || {
+        download_file(url, &dest)
+    });
+    if let Err(error) = downloaded {
+        let _ = std::fs::remove_file(&dest);
+        return Err(error);
     }
-    bar.set(65);
-    let sums = match std::fs::read_to_string(&sums_dest) {
-        Ok(sums) => sums,
-        Err(error) => {
-            return fail(
-                &bar,
-                format!("{prog} {op}: cannot read checksums.txt: {error}"),
-            );
-        }
-    };
-    let _ = std::fs::remove_file(&sums_dest);
-    let actual = match sha256_of(&dest) {
-        Ok(actual) => actual,
-        Err(error) => return fail(&bar, format!("{prog} {op}: {error}")),
-    };
-    if let Err(error) = check_sha256(&sums, file_name, &actual) {
-        return fail(&bar, format!("{prog} {op}: {error}"));
-    }
-    bar.set(75);
 
-    bar.set(85);
-    let result = run_package_manager(manager, "install", &dest.to_string_lossy());
+    let verified = ui.spinner("Verifying SHA-256 checksum", || {
+        verify_download(doc, &dest, file_name, tag, op, sha256_of)
+    });
+    if let Err(error) = verified {
+        let _ = std::fs::remove_file(&dest);
+        return Err(error);
+    }
+
+    let installed = ui.spinner(&format!("Installing with {}", manager.program()), || {
+        run_package_manager(manager, "install", &dest.to_string_lossy())
+    });
     let _ = std::fs::remove_file(&dest);
-    if let Err(error) = result {
-        return fail(&bar, format!("{prog} {op}: {error}"));
-    }
-    bar.set(100);
-
-    bar.finish();
-    if op == "update" {
-        println!("{TEXT_INDENT}ToolsBoXApp have been updated on the latest version");
-    }
-    else {
-        println!("{TEXT_INDENT}ToolsBoXApp have been reinstalled on the latest version");
-    }
-    0
+    installed
 }
 
 fn cmd_uninstall(prog: &str) -> i32 {
     if cfg!(windows) {
         return win::uninstall(prog);
     }
+
+    let ui = Ui::new("Uninstall");
+
     let (package, kind) = match installed_package() {
         Ok(pair) => pair,
         Err(error) => {
-            eprintln!("{prog} uninstall: {error}");
-            return 1;
+            return finish_error(&ui, "Uninstall failed", &format!("{prog} uninstall: {error}"));
         }
     };
     let manager = match package_manager(kind) {
         Ok(manager) => manager,
         Err(error) => {
-            eprintln!("{prog} uninstall: {error}");
-            return 1;
+            return finish_error(&ui, "Uninstall failed", &format!("{prog} uninstall: {error}"));
         }
     };
 
-    if let Err(error) = sudo_auth(prog, "uninstall") {
-        eprintln!("{error}");
-        return 1;
+    ui.step(&format!(
+        "Using method: Package manager ({})",
+        manager.program()
+    ));
+    ui.step(&format!("Package: {package}"));
+
+    if let Err(error) = require_sudo(&ui) {
+        return finish_error(&ui, "Uninstall failed", &error);
     }
 
-    print_banner();
-    let bar = Progress::new();
-    bar.set(15);
-    if let Err(error) = run_package_manager(manager, "remove", &package) {
-        return fail(&bar, format!("{prog} uninstall: {error}"));
+    let removed = ui.spinner(&format!("Removing with {}", manager.program()), || {
+        run_package_manager(manager, "remove", &package)
+    });
+    if let Err(error) = removed {
+        return finish_error(&ui, "Uninstall failed", &format!("{prog} uninstall: {error}"));
     }
-    bar.set(100);
 
-    bar.finish();
-    println!("{TEXT_INDENT}ToolsBoXApp have been uninstalled");
+    ui.success("Uninstall complete");
+    ui.outro("Done");
     0
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn renders_progress_lines() {
-        assert!(BANNER.contains('█'));
-        let line = progress_line(0);
-        assert_eq!(line.chars().filter(|&c| c == '█').count(), 0);
-        assert!(line.ends_with("  0%"));
-        let line = progress_line(50);
-        assert_eq!(line.chars().filter(|&c| c == '█').count(), 15);
-        assert!(line.ends_with(" 50%"));
-        let line = progress_line(100);
-        assert_eq!(line.chars().filter(|&c| c == '█').count(), 30);
-        assert!(line.ends_with("100%"));
-        assert!(progress_line(250).ends_with("100%"));
-    }
 
     #[test]
     fn extracts_json_string_values() {
@@ -1058,6 +1022,22 @@ mod tests {
         assert!(!is_newer("20260930", "2026.9.30"));
         assert!(is_newer("2026.10.9", "2026.9.30"));
         assert!(!is_newer("1.0.0", "1.0.0"));
+    }
+
+    #[test]
+    fn falls_back_to_the_release_tag_for_the_displayed_version() {
+        assert_eq!(
+            release_version_or_tag("20261210", "https://example.com/checksums.txt"),
+            "20261210"
+        );
+        assert_eq!(
+            release_version_or_tag("v20261210", "https://example.com/checksums.txt"),
+            "20261210"
+        );
+        assert_eq!(
+            release_version_or_tag("20261210", "https://example.com/app-2026.12.10.rpm"),
+            "2026.12.10"
+        );
     }
 
     #[test]

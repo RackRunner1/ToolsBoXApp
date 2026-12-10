@@ -1,10 +1,10 @@
 use std::path::Path;
 use std::process::Command;
 
+use super::ui::Ui;
 use super::{
-    check_sha256, download_file, fail, fetch_url, find_checksums_url, is_newer,
-    parse_latest_release_for, print_banner, release_version, run_capture, Progress, API_URL,
-    TEXT_INDENT,
+    download_file, fetch_url, finish_error, is_newer, parse_latest_release_for,
+    release_version_or_tag, run_capture, verify_download, API_URL,
 };
 
 const UNINSTALL_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\ToolsBoXApp";
@@ -80,59 +80,31 @@ fn fetch_latest(prog: &str, op: &str) -> Result<(String, String, String), String
     Ok((doc, tag, url))
 }
 
-fn install(prog: &str, op: &str, doc: &str, tag: &str, url: &str) -> i32 {
-    let bar = Progress::new();
+fn install(ui: &Ui, op: &str, doc: &str, tag: &str, url: &str) -> Result<(), String> {
     let file_name = url.rsplit('/').next().unwrap_or("toolsboxapp-setup.exe");
     let dest = std::env::temp_dir().join(format!("tbxa-{op}-{}-{file_name}", std::process::id()));
-    bar.set(10);
-    if let Err(error) = download_file(url, &dest) {
-        return fail(&bar, format!("{prog} {op}: {error}"));
-    }
-    bar.set(50);
 
-    let sums_url = match find_checksums_url(doc) {
-        Some(url) => url,
-        None => {
-            return fail(
-                &bar,
-                format!("{prog} {op}: no checksums.txt asset in release {tag}; refusing an unverifiable installer."),
-            );
-        }
-    };
-    let sums_dest = std::env::temp_dir().join(format!("tbxa-{op}-{}-checksums.txt", std::process::id()));
-    if let Err(error) = download_file(&sums_url, &sums_dest) {
-        return fail(&bar, format!("{prog} {op}: {error}"));
+    let downloaded = ui.spinner(&format!("Downloading {file_name}"), || {
+        download_file(url, &dest)
+    });
+    if let Err(error) = downloaded {
+        let _ = std::fs::remove_file(&dest);
+        return Err(error);
     }
-    bar.set(65);
-    let sums = match std::fs::read_to_string(&sums_dest) {
-        Ok(sums) => sums,
-        Err(error) => {
-            return fail(&bar, format!("{prog} {op}: cannot read checksums.txt: {error}"));
-        }
-    };
-    let _ = std::fs::remove_file(&sums_dest);
-    let actual = match sha256_of(&dest) {
-        Ok(actual) => actual,
-        Err(error) => return fail(&bar, format!("{prog} {op}: {error}")),
-    };
-    if let Err(error) = check_sha256(&sums, file_name, &actual) {
-        return fail(&bar, format!("{prog} {op}: {error}"));
-    }
-    bar.set(85);
 
-    if let Err(error) = run_after_exit(&dest, SILENT_FLAG) {
-        return fail(&bar, format!("{prog} {op}: {error}"));
+    let verified = ui.spinner("Verifying SHA-256 checksum", || {
+        verify_download(doc, &dest, file_name, tag, op, sha256_of)
+    });
+    if let Err(error) = verified {
+        let _ = std::fs::remove_file(&dest);
+        return Err(error);
     }
-    bar.set(100);
 
-    bar.finish();
-    if op == "update" {
-        println!("{TEXT_INDENT}ToolsBoXApp have been updated on the latest version");
-    }
-    else {
-        println!("{TEXT_INDENT}ToolsBoXApp have been reinstalled on the latest version");
-    }
-    0
+    // The installer runs once this process exits, so the downloaded file must
+    // stay in place until then.
+    ui.spinner("Installing with the Windows installer", || {
+        run_after_exit(&dest, SILENT_FLAG)
+    })
 }
 
 pub fn version(prog: &str) -> i32 {
@@ -149,71 +121,94 @@ pub fn version(prog: &str) -> i32 {
 }
 
 pub fn update(prog: &str) -> i32 {
+    let ui = Ui::new("Upgrade");
+    ui.step("Using method: GitHub Direct Download");
+
     let current = match installed_version() {
         Ok(version) => version,
         Err(error) => {
-            eprintln!("{prog} update: {error}");
-            return 1;
+            return finish_error(&ui, "Upgrade failed", &format!("{prog} update: {error}"));
         }
     };
 
     let (doc, tag, url) = match fetch_latest(prog, "update") {
         Ok(triple) => triple,
-        Err(error) => {
-            eprintln!("{error}");
-            return 1;
-        }
+        Err(error) => return finish_error(&ui, "Upgrade failed", &error),
     };
 
-    if let Some(latest) = release_version(&url) {
-        if !is_newer(&latest, &current) {
-            print_banner();
-            println!("{TEXT_INDENT}You are already on the latest version of TBXA.");
-            return 0;
-        }
+    let latest = release_version_or_tag(&tag, &url);
+    if !is_newer(&latest, &current) {
+        ui.warn(&format!(
+            "ToolsBoXApp upgrade skipped: {current} is already installed"
+        ));
+        ui.outro("Done");
+        return 0;
+    }
+    ui.step(&format!("From {current} → {latest}"));
+
+    if let Err(error) = install(&ui, "update", &doc, &tag, &url) {
+        return finish_error(&ui, "Upgrade failed", &format!("{prog} update: {error}"));
     }
 
-    print_banner();
-    install(prog, "update", &doc, &tag, &url)
+    ui.success("Upgrade complete");
+    ui.outro("Done");
+    0
 }
 
 pub fn reinstall(prog: &str) -> i32 {
+    let ui = Ui::new("Reinstall");
+    ui.step("Using method: GitHub Direct Download");
+
     if let Err(error) = installed_version() {
-        eprintln!("{prog} reinstall: {error}");
-        return 1;
+        return finish_error(
+            &ui,
+            "Reinstall failed",
+            &format!("{prog} reinstall: {error}"),
+        );
     }
 
     let (doc, tag, url) = match fetch_latest(prog, "reinstall") {
         Ok(triple) => triple,
-        Err(error) => {
-            eprintln!("{error}");
-            return 1;
-        }
+        Err(error) => return finish_error(&ui, "Reinstall failed", &error),
     };
 
-    print_banner();
-    install(prog, "reinstall", &doc, &tag, &url)
+    let latest = release_version_or_tag(&tag, &url);
+    ui.step(&format!("Reinstalling version {latest}"));
+
+    if let Err(error) = install(&ui, "reinstall", &doc, &tag, &url) {
+        return finish_error(&ui, "Reinstall failed", &format!("{prog} reinstall: {error}"));
+    }
+
+    ui.success("Reinstall complete");
+    ui.outro("Done");
+    0
 }
 
 pub fn uninstall(prog: &str) -> i32 {
+    let ui = Ui::new("Uninstall");
+
     let command = match uninstaller() {
         Ok(command) => command,
         Err(error) => {
-            eprintln!("{prog} uninstall: {error}");
-            return 1;
+            return finish_error(
+                &ui,
+                "Uninstall failed",
+                &format!("{prog} uninstall: {error}"),
+            );
         }
     };
 
-    print_banner();
-    let bar = Progress::new();
-    bar.set(50);
-    if let Err(error) = run_after_exit(Path::new(&command), SILENT_FLAG) {
-        return fail(&bar, format!("{prog} uninstall: {error}"));
-    }
-    bar.set(100);
+    ui.step("Using method: Windows uninstaller");
 
-    bar.finish();
-    println!("{TEXT_INDENT}ToolsBoXApp have been uninstalled");
+    let removed = ui.spinner("Running the uninstaller", || {
+        run_after_exit(Path::new(&command), SILENT_FLAG)
+    });
+    if let Err(error) = removed {
+        return finish_error(&ui, "Uninstall failed", &format!("{prog} uninstall: {error}"));
+    }
+
+    ui.success("Uninstall complete");
+    ui.outro("Done");
     0
 }
 
