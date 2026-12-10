@@ -6,17 +6,17 @@ authors = ["RackRunner"]
 license = "Unlicense"
 repository = "https://github.com/RackRunner1/ToolsBoXApp"
 edition = "2021"
-rust-version = "1.77.2"
+rust-version = "1.94"
 
 [workspace]
 
 [build-dependencies]
-tauri-build = "=2.7.2"
+tauri-build = "=2.8.0"
 
 [dependencies]
-tauri = { version = "=2.12.3", features = ["wry", "protocol-asset"] }
-tauri-plugin-opener = "=2.7.1"
-tauri-plugin-dialog = "=2.8.2"
+tauri = { version = "=2.13.0", features = ["wry", "protocol-asset"] }
+tauri-plugin-opener = "=2.7.3"
+tauri-plugin-dialog = "=2.9.0"
 
 [features]
 default = ["custom-protocol"]
