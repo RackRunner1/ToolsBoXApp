@@ -214,10 +214,15 @@ fn strip_release_suffix(version: &str) -> &str {
 
 fn release_version(url: &str) -> Option<String> {
     let file_name = url.rsplit('/').next()?;
-    file_name
+    let part = file_name
         .split(|c: char| c == '-' || c == '_')
-        .find(|part| part.starts_with(|c: char| c.is_ascii_digit()))
-        .map(str::to_string)
+        .find(|part| part.starts_with(|c: char| c.is_ascii_digit()))?;
+    let version = part
+        .chars()
+        .take_while(|c| c.is_ascii_digit() || *c == '.')
+        .collect::<String>();
+    let version = version.trim_end_matches('.');
+    (!version.is_empty()).then(|| version.to_string())
 }
 
 fn version_tuple(version: &str) -> Vec<u64> {
