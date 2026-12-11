@@ -77,11 +77,11 @@ impl Ui {
         let done = Arc::new(AtomicBool::new(false));
         let worker_done = Arc::clone(&done);
         let worker_label = label.to_string();
-        let line_width = 3 + worker_label.chars().count() + 4;
+        let line_width = 3 + worker_label.chars().count();
         let worker = std::thread::spawn(move || {
             let mut index = 0usize;
             while !worker_done.load(Ordering::Relaxed) {
-                print!("●  {} {}", worker_label, spinner_frame(index));
+                print!("{}  {}", spinner_frame(index), worker_label);
                 let _ = std::io::stdout().flush();
                 std::thread::sleep(SPINNER_INTERVAL);
                 print!("\r{:width$}\r", "", width = line_width);
