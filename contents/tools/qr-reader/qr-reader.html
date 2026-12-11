@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta
       name="description"
-      content="Upload, paste, or scan a QR code to see exactly what it contains. Detect URLs, Wi-Fi networks, contacts, events and more. Free and private, runs in your browser."
+      content="Upload, paste or scan a QR code to reveal links, Wi-Fi credentials, contacts and text. Free, private QR reader that runs entirely in your browser."
     />
     <title>QR Code Reader: Scan &amp; Decode QR Codes (TBXM)</title>
 
@@ -13,7 +13,7 @@
     <meta property="og:title" content="QR Code Reader: Scan &amp; Decode QR Codes (TBXM)" />
     <meta property="og:url" content="https://www.tbxm.org/tools/qr-reader/qr-reader" />
     <meta property="og:image" content="https://www.tbxm.org/og/qr-reader.png" />
-    <meta property="og:description" content="🔍 Scan and decode QR codes to see the URL, Wi-Fi details, contact or text hidden inside." />
+    <meta property="og:description" content="Upload, paste or scan a QR code to reveal links, Wi-Fi credentials, contacts and text. Free, private QR reader that runs entirely in your browser." />
 
     <link rel="icon" href="../../.assets/logo/fav.png" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
@@ -104,44 +104,6 @@
 
       .qr-reader-stage [hidden] {
         display: none;
-      }
-
-      .qr-status {
-        display: flex;
-        align-items: center;
-        gap: 0.5rem;
-        margin-top: 0.9rem;
-        padding: 0 0.25rem;
-        color: #94a3b8;
-        font-size: 0.85rem;
-        line-height: 1.45;
-      }
-
-      .qr-status::before {
-        content: "";
-        flex: 0 0 auto;
-        width: 8px;
-        height: 8px;
-        border-radius: 50%;
-        background: #475569;
-      }
-
-      .qr-status.success {
-        color: #86efac;
-      }
-
-      .qr-status.success::before {
-        background: #22c55e;
-        box-shadow: 0 0 10px rgba(34, 197, 94, 0.55);
-      }
-
-      .qr-status.error {
-        color: #fca5a5;
-      }
-
-      .qr-status.error::before {
-        background: #ef4444;
-        box-shadow: 0 0 10px rgba(239, 68, 68, 0.5);
       }
 
       .qr-result {
@@ -519,6 +481,64 @@
         font-size: 0.85rem;
       }
 
+      .qr-error-modal {
+        z-index: 5100;
+      }
+
+      .qr-error-card {
+        width: min(440px, 100%);
+        border-color: rgba(248, 113, 113, 0.35);
+        background:
+          radial-gradient(120% 120% at 0% 0%, rgba(239, 68, 68, 0.14), transparent 55%),
+          var(--card-bg);
+      }
+
+      .qr-error-body {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 0.85rem;
+        padding: 1.75rem 1.5rem 0.5rem;
+        text-align: center;
+      }
+
+      .qr-error-icon {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 52px;
+        height: 52px;
+        border: 1px solid rgba(248, 113, 113, 0.4);
+        border-radius: 50%;
+        background: rgba(239, 68, 68, 0.14);
+        color: #fca5a5;
+      }
+
+      .qr-error-title {
+        margin: 0;
+        color: #f8fafc;
+        font-size: 1.05rem;
+        font-weight: 700;
+        letter-spacing: -0.01em;
+      }
+
+      .qr-error-message {
+        margin: 0;
+        color: #cbd5e1;
+        font-size: 0.9rem;
+        line-height: 1.55;
+      }
+
+      .qr-error-actions {
+        display: flex;
+        justify-content: center;
+        padding: 1.25rem 1.5rem 1.5rem;
+      }
+
+      .qr-error-actions .btn {
+        min-width: 140px;
+      }
+
       @media (max-width: 768px) {
         .qr-reader-stage {
           min-height: 240px;
@@ -579,10 +599,6 @@
         "creator": { "@type": "Person", "name": "RackRunner" }
       }
     </script>
-    <meta
-      name="description"
-      content="Scan and decode QR codes to see what they contain: URLs, Wi-Fi networks, contacts, events, and more. Free, no signup, runs in your browser."
-    />
     <meta name="content-signal" content="ai-train, ai-input, search" />
     <link rel="canonical" href="https://www.tbxm.org/tools/qr-reader/qr-reader" />
     <meta property="og:site_name" content="ToolsBoXMachine" />
@@ -592,7 +608,7 @@
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="QR Code Reader: Scan &amp; Decode QR Codes (TBXM)" />
     <meta name="twitter:image" content="https://www.tbxm.org/og/qr-reader.png" />
-    <meta name="twitter:description" content="🔍 Scan and decode QR codes to see the URL, Wi-Fi details, contact or text hidden inside." />
+    <meta name="twitter:description" content="Upload, paste or scan a QR code to reveal links, Wi-Fi credentials, contacts and text. Free, private QR reader that runs entirely in your browser." />
   </head>
 
   <body class="tool-page">
@@ -675,10 +691,6 @@
           </div>
 
           <canvas id="qr-canvas" hidden></canvas>
-        </div>
-
-        <div id="qr-status" class="qr-status" role="status" aria-live="polite">
-          Waiting for a QR code…
         </div>
 
         <section id="qr-result" class="qr-result" hidden aria-live="polite">
@@ -796,6 +808,45 @@
           <p id="camera-hint" aria-live="polite">Point the camera at a QR code…</p>
           <button id="camera-stop" class="btn btn-secondary" type="button">
             Stop camera
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div
+      id="error-modal"
+      class="qr-modal qr-error-modal"
+      role="alertdialog"
+      aria-modal="true"
+      aria-labelledby="error-modal-title"
+      aria-describedby="error-modal-message"
+      hidden
+    >
+      <div class="qr-modal-card qr-error-card" role="document">
+        <div class="qr-error-body">
+          <span class="qr-error-icon" aria-hidden="true">
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              width="24"
+              height="24"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z" />
+              <path d="M12 9v4" />
+              <path d="M12 17h.01" />
+            </svg>
+          </span>
+          <h2 class="qr-error-title" id="error-modal-title">Something went wrong</h2>
+          <p class="qr-error-message" id="error-modal-message"></p>
+        </div>
+        <div class="qr-error-actions">
+          <button id="error-close" class="btn btn-secondary" type="button">
+            Got it
           </button>
         </div>
       </div>
