@@ -108,47 +108,22 @@
 
       .qr-result {
         margin-top: 1.25rem;
-        padding-top: 1.25rem;
+        padding-top: 0.9rem;
         border-top: 1px solid var(--card-border);
         animation: fadeIn 0.35s ease-out;
-      }
-
-      .qr-result-header {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 0.75rem;
-        flex-wrap: wrap;
-      }
-
-      .qr-badge {
-        display: inline-flex;
-        align-items: center;
-        gap: 0.45rem;
-        padding: 0.4rem 0.8rem;
-        border-radius: 999px;
-        border: 1px solid rgba(96, 165, 250, 0.35);
-        background: rgba(59, 130, 246, 0.12);
-        color: #bfdbfe;
-        font-size: 0.78rem;
-        font-weight: 700;
-        letter-spacing: 0.05em;
-        text-transform: uppercase;
-      }
-
-      .qr-badge-emoji {
-        font-size: 0.95rem;
-        line-height: 1;
       }
 
       .qr-result-actions {
         display: flex;
         align-items: center;
         gap: 0.5rem;
+        width: 100%;
+        margin-top: 1.1rem;
       }
 
       .qr-action {
         display: inline-flex;
+        flex: 1 1 0;
         align-items: center;
         justify-content: center;
         gap: 0.4rem;
@@ -177,11 +152,65 @@
         display: none;
       }
 
+      #copy-raw .copy-icon-wrapper {
+        position: relative;
+        width: 14px;
+        height: 14px;
+        flex: 0 0 auto;
+      }
+
+      #copy-raw .copy-icon-original,
+      #copy-raw .copy-icon-check {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+
+      #copy-raw .copy-icon-check {
+        opacity: 0;
+      }
+
+      #copy-raw.copied .copy-icon-original {
+        animation: qrCopyFadeInOut 2s ease-in-out;
+      }
+
+      #copy-raw.copied .copy-icon-check {
+        opacity: 1;
+      }
+
+      #copy-raw.copied .checkmark polyline {
+        stroke-dasharray: 30;
+        stroke-dashoffset: -30;
+        animation: qrCopyDrawCheck 0.8s ease-in-out forwards;
+      }
+
+      @keyframes qrCopyFadeInOut {
+        0% {
+          opacity: 1;
+        }
+        25% {
+          opacity: 0;
+        }
+        75% {
+          opacity: 0;
+        }
+        100% {
+          opacity: 1;
+        }
+      }
+
+      @keyframes qrCopyDrawCheck {
+        to {
+          stroke-dashoffset: 0;
+        }
+      }
+
       .qr-fields {
         display: grid;
         grid-template-columns: 132px minmax(0, 1fr);
         gap: 0.7rem 1rem;
-        margin-top: 1.1rem;
       }
 
       .qr-field-label {
@@ -222,40 +251,6 @@
 
       .qr-field-value a:hover {
         text-decoration: underline;
-      }
-
-      .qr-raw {
-        margin-top: 1.1rem;
-        border: 1px solid var(--card-border);
-        border-radius: 0.75rem;
-        background: rgba(2, 6, 23, 0.35);
-        overflow: hidden;
-      }
-
-      .qr-raw summary {
-        padding: 0.7rem 0.85rem;
-        color: #94a3b8;
-        font-size: 0.8rem;
-        font-weight: 600;
-        cursor: pointer;
-        user-select: none;
-      }
-
-      .qr-raw summary:hover {
-        color: #cbd5e1;
-      }
-
-      .qr-raw pre {
-        margin: 0;
-        padding: 0 0.85rem 0.85rem;
-        color: #cbd5e1;
-        font-family: var(--font-mono);
-        font-size: 0.8rem;
-        line-height: 1.55;
-        white-space: pre-wrap;
-        word-break: break-word;
-        max-height: 220px;
-        overflow: auto;
       }
 
       .qr-dropzone {
@@ -563,12 +558,6 @@
         .qr-empty-state {
           padding: 1.25rem 0.75rem;
         }
-        .qr-result-actions {
-          width: 100%;
-        }
-        .qr-action {
-          flex: 1;
-        }
         .qr-modal {
           padding: 0.75rem;
         }
@@ -649,16 +638,13 @@
               <path d="M20 14v.01M14 20v.01M17 20h3M20 17v3" />
             </svg>
             <span>Drop a QR image here</span>
-            <small>or click to browse — PNG, JPG, WebP, GIF</small>
+            <small>Or press Ctrl + V to paste from clipboard</small>
             <input type="file" id="file-input" accept="image/*" />
           </label>
 
           <div class="qr-sidebar-actions">
-            <button class="btn btn-secondary" id="paste-btn" type="button">
-              Paste from clipboard
-            </button>
             <button class="btn btn-secondary" id="camera-btn" type="button">
-              Use camera
+              Or use camera
             </button>
           </div>
         </div>
@@ -694,65 +680,73 @@
         </div>
 
         <section id="qr-result" class="qr-result" hidden aria-live="polite">
-          <div class="qr-result-header">
-            <span class="qr-badge">
-              <span class="qr-badge-emoji" id="type-emoji" aria-hidden="true">🔎</span>
-              <span id="type-label">Unknown</span>
-            </span>
-            <div class="qr-result-actions">
-              <a
-                class="qr-action"
-                id="open-link"
-                href="#"
-                target="_blank"
-                rel="noopener noreferrer"
-                hidden
-              >
-                Open link
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  width="14"
-                  height="14"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  aria-hidden="true"
-                >
-                  <path d="M15 3h6v6" />
-                  <path d="M10 14 21 3" />
-                  <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
-                </svg>
-              </a>
-              <button class="qr-action" id="copy-raw" type="button">
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  width="14"
-                  height="14"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  aria-hidden="true"
-                >
-                  <rect width="14" height="14" x="8" y="8" rx="2" ry="2" />
-                  <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
-                </svg>
-                <span id="copy-raw-label">Copy</span>
-              </button>
-            </div>
-          </div>
-
           <div id="qr-fields" class="qr-fields"></div>
 
-          <details class="qr-raw">
-            <summary>Raw QR content</summary>
-            <pre id="qr-raw-content"></pre>
-          </details>
+          <div class="qr-result-actions">
+            <a
+              class="qr-action"
+              id="open-link"
+              href="#"
+              target="_blank"
+              rel="noopener noreferrer"
+              hidden
+            >
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M15 3h6v6" />
+                <path d="M10 14 21 3" />
+                <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+              </svg>
+              Open link
+            </a>
+            <button class="qr-action" id="copy-raw" type="button">
+              <span class="copy-icon-wrapper" aria-hidden="true">
+                <span class="copy-icon-original">
+                  <svg
+                    xmlns="http://www.w3.org/2000/svg"
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  >
+                    <rect width="14" height="14" x="8" y="8" rx="2" ry="2" />
+                    <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
+                  </svg>
+                </span>
+                <span class="copy-icon-check">
+                  <svg
+                    xmlns="http://www.w3.org/2000/svg"
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    class="checkmark"
+                  >
+                    <polyline points="20,6 9,17 4,12" />
+                  </svg>
+                </span>
+              </span>
+              <span id="copy-raw-label">Copy Link</span>
+            </button>
+          </div>
         </section>
       </div>
     </div>

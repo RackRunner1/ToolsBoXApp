@@ -10,14 +10,10 @@ const canvas = document.getElementById("qr-canvas");
 const video = document.getElementById("qr-video");
 const emptyState = document.getElementById("qr-empty");
 const resultEl = document.getElementById("qr-result");
-const typeEmoji = document.getElementById("type-emoji");
-const typeLabel = document.getElementById("type-label");
 const fieldsEl = document.getElementById("qr-fields");
-const rawContent = document.getElementById("qr-raw-content");
 const openLink = document.getElementById("open-link");
 const copyRawBtn = document.getElementById("copy-raw");
 const copyRawLabel = document.getElementById("copy-raw-label");
-const pasteBtn = document.getElementById("paste-btn");
 const cameraBtn = document.getElementById("camera-btn");
 const cameraModal = document.getElementById("camera-modal");
 const cameraClose = document.getElementById("camera-close");
@@ -135,14 +131,9 @@ function renderResult(result) {
   currentResult = result;
   fieldsEl.textContent = "";
 
-  typeEmoji.textContent = result.emoji || "🔎";
-  typeLabel.textContent = result.label || "Unknown";
-
   result.fields.forEach((field) => {
     addField(field.label, field.value, field);
   });
-
-  rawContent.textContent = result.raw || "(empty)";
 
   const href = result.openHref && safeHref(result.openHref);
   if (href) {
@@ -160,7 +151,6 @@ function resetResult() {
   currentResult = null;
   resultEl.hidden = true;
   fieldsEl.textContent = "";
-  rawContent.textContent = "";
 }
 
 /* ------------------------------------------------------------------ */
@@ -341,7 +331,7 @@ function closeCameraModal() {
   // The error modal may still be open, so keep the body lock in that case.
   if (errorModal.hidden) document.body.classList.remove("qr-modal-open");
   cameraBtn.classList.remove("active");
-  cameraBtn.textContent = "Use camera";
+  cameraBtn.textContent = "Or use camera";
 
   if (wasOpen) cameraBtn.focus({ preventScroll: true });
 }
@@ -513,30 +503,6 @@ function toggleCamera() {
 /* ------------------------------------------------------------------ */
 /* Clipboard and drag & drop                                           */
 /* ------------------------------------------------------------------ */
-
-async function pasteFromClipboard() {
-  if (!navigator.clipboard || !navigator.clipboard.read) {
-    showError(
-      "Clipboard access is not available. Copy the image, then press Ctrl+V (Cmd+V)."
-    );
-    return;
-  }
-
-  try {
-    const items = await navigator.clipboard.read();
-    for (const item of items) {
-      const type = item.types.find((candidate) => candidate.startsWith("image/"));
-      if (!type) continue;
-      const blob = await item.getType(type);
-      const extension = type.split("/")[1] || "png";
-      decodeFile(new File([blob], `clipboard.${extension}`, { type }));
-      return;
-    }
-    showError("No image found on the clipboard. Copy an image first, then try again.");
-  } catch {
-    showError("Clipboard access was blocked. Copy the image, then press Ctrl+V (Cmd+V).");
-  }
-}
 
 dropzone.addEventListener("dragover", (event) => {
   event.preventDefault();
@@ -1105,8 +1071,6 @@ dropzone.addEventListener("keydown", (event) => {
   }
 });
 
-pasteBtn.addEventListener("click", pasteFromClipboard);
-
 cameraBtn.addEventListener("click", toggleCamera);
 
 cameraClose.addEventListener("click", () => closeCameraModal());
@@ -1147,10 +1111,12 @@ copyRawBtn.addEventListener("click", async () => {
       document.execCommand("copy");
       helper.remove();
     }
+    copyRawBtn.classList.add("copied");
     copyRawLabel.textContent = "Copied!";
     setTimeout(() => {
+      copyRawBtn.classList.remove("copied");
       copyRawLabel.textContent = original;
-    }, 1600);
+    }, 2000);
   } catch {
     showError("Could not copy to the clipboard. Your browser may have blocked it.");
   }
