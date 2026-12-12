@@ -118,17 +118,28 @@ impl Ui {
             return result;
         }
 
-        print!("│\n└  {label}: ");
+        // Save the cursor at the start of the prompt line, then draw the
+        // separator and the prompt. `sudo` may echo its own prompt and move
+        // the cursor down a line (first run) or return immediately (cached
+        // credentials). Restoring the saved position makes the cleanup
+        // identical in both cases, so the separator is never erased.
+        print!("│\n\x1b[s└  {label}: ");
         let _ = std::io::stdout().flush();
 
         let result = action();
 
-        // Erase both the separator and the prompt line.
-        print!("\r\x1b[2K\x1b[1A\r\x1b[2K");
+        // Go back to the prompt line and clear it (plus anything `sudo` left
+        // below it).
+        print!("\x1b[u\x1b[0J");
         let _ = std::io::stdout().flush();
 
         if result.is_ok() {
             println!("●  {label}: OK");
+        }
+        else {
+            // Drop the separator too; `error` prints its own.
+            print!("\x1b[1A\r\x1b[2K");
+            let _ = std::io::stdout().flush();
         }
 
         result
