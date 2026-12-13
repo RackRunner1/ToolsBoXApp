@@ -13,7 +13,8 @@ fn main() {
             download::open_external
         ])
         .setup(|app| {
-            let window_config = app
+            #[cfg_attr(not(target_os = "windows"), allow(unused_mut))]
+            let mut window_config = app
                 .handle()
                 .config()
                 .app
@@ -21,6 +22,12 @@ fn main() {
                 .first()
                 .cloned()
                 .ok_or("no window declared in app.windows (tauri.conf.json)")?;
+
+            // On Windows the app always opens maximized.
+            #[cfg(target_os = "windows")]
+            {
+                window_config.maximized = true;
+            }
 
             tauri::WebviewWindowBuilder::from_config(app.handle(), &window_config)?
                 .initialization_script(shim::SHIM_JS)
