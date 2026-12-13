@@ -679,6 +679,10 @@ fn sudo_auth() -> Result<(), String> {
     }
     let output = Command::new("sudo")
         .arg("-v")
+        // Keep sudo's own prompt (e.g. "[sudo] password for user:") off the
+        // terminal: the UI already displays "Sudo Password:".
+        .arg("-p")
+        .arg("")
         .stdin(std::process::Stdio::inherit())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::piped())
@@ -714,6 +718,8 @@ fn run_package_manager(manager: Manager, operation: &str, target: &str) -> Resul
             return Err("root privileges are required: run as root or install sudo.".to_string());
         }
         let mut sudo = Command::new("sudo");
+        // Hide sudo's prompt; authentication already happened in require_sudo.
+        sudo.arg("-p").arg("");
         sudo.arg(program);
         sudo
     };
