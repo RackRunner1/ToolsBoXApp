@@ -29,12 +29,22 @@ fn main() {
                 window_config.maximized = true;
             }
 
-            tauri::WebviewWindowBuilder::from_config(app.handle(), &window_config)?
-                .initialization_script(shim::SHIM_JS)
-                .build()?;
+            let mut builder = tauri::WebviewWindowBuilder::from_config(app.handle(), &window_config)?
+                .initialization_script(shim::SHIM_JS);
+
+            if is_appimage() {
+                builder = builder.initialization_script(shim::APPIMAGE_FIX_JS);
+            }
+
+            builder.build()?;
 
             Ok(())
         })
         .run(tauri::generate_context!())
         .expect("error while running ToolsBoXApp");
+}
+
+fn is_appimage() -> bool {
+    cfg!(target_os = "linux")
+        && (std::env::var_os("APPIMAGE").is_some() || std::env::var_os("APPDIR").is_some())
 }
