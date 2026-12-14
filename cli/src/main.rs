@@ -28,6 +28,7 @@ fn main() {
         args.first().map(String::as_str),
         Some("-v") | Some("-V") | Some("--version")
     );
+    let mut unknown_command = false;
     let code = match args.first().map(String::as_str) {
         Some("update") => cmd_update(&prog),
         Some("reinstall") => cmd_reinstall(&prog),
@@ -39,10 +40,11 @@ fn main() {
         Some("-v") | Some("-V") | Some("--version") => cmd_version(&prog),
         Some(other) => {
             eprintln!("{prog}: unknown command '{other}'. See '{prog} --help'.");
+            unknown_command = true;
             2
         }
     };
-    if !is_version {
+    if !is_version && !unknown_command {
         println!();
     }
     std::process::exit(code);
