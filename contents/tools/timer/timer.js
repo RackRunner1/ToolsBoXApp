@@ -1,514 +1,674 @@
 document.addEventListener("DOMContentLoaded", () => {
-  const timeDisplay = document.getElementById("time-display");
-  const timeLabel = document.getElementById("time-label");
-  const progressCircle = document.getElementById("timer-progress");
-  const startBtn = document.getElementById("start-btn");
-  const startText = document.getElementById("start-text");
-  const startIcon = document.getElementById("start-icon");
-  const resetBtn = document.getElementById("reset-btn");
+  const display = document.getElementById("timer-display");
+  const toggleBtn = document.getElementById("timer-toggle");
+  const toggleLabel = document.getElementById("timer-toggle-label");
+  const playIcon = document.getElementById("timer-play-icon");
+  const pauseIcon = document.getElementById("timer-pause-icon");
+  const resetBtn = document.getElementById("timer-reset");
+  const fullscreenBtn = document.getElementById("timer-fullscreen");
+  const card = document.getElementById("timer-card");
 
-  const applyCustomBtn = document.getElementById("apply-custom-btn");
-  const customInputs = document.getElementById("custom-inputs");
-  const customH = document.getElementById("custom-h");
-  const customM = document.getElementById("custom-m");
-  const customS = document.getElementById("custom-s");
+  const songBtn = document.getElementById("timer-song-btn");
+  const statsBtn = document.getElementById("timer-stats-btn");
 
-  const fullscreenBtn = document.getElementById("fullscreen-btn");
-  const timerMainArea = document.getElementById("timer-main-area");
+  const soundModal = document.getElementById("sound-modal");
+  const soundClose = document.getElementById("sound-close");
+  const soundList = document.getElementById("timer-sound-list");
+  const volumeInput = document.getElementById("timer-volume");
+  const volumeValue = document.getElementById("timer-volume-value");
 
-  const sessionsCountEl = document.getElementById("sessions-count");
-  const totalFocusTimeEl = document.getElementById("total-focus-time");
-  const clearStatsBtn = document.getElementById("clear-stats-btn");
-  const statsToggle = document.getElementById("stats-enabled-toggle");
-  const statsToggleDesc = document.getElementById("stats-toggle-desc");
-  const statsConsentModal = document.getElementById("stats-consent-modal");
-  const statsConsentContent = document.getElementById("stats-consent-content");
-  const statsConsentAccept = document.getElementById("stats-consent-accept");
-  const statsConsentDecline = document.getElementById("stats-consent-decline");
+  const statsModal = document.getElementById("stats-modal");
+  const statsClose = document.getElementById("stats-close");
+  const statCompleted = document.getElementById("timer-stat-completed");
+  const statTotal = document.getElementById("timer-stat-total");
 
-  const pad = (n) => n.toString().padStart(2, "0");
+  const finishedModal = document.getElementById("finished-modal");
+  const doneBtn = document.getElementById("timer-done");
+  const restartBtn = document.getElementById("timer-restart");
+  const addMinuteBtn = document.getElementById("timer-add-minute");
 
-  const playIcon = `<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>`;
-  const pauseIcon = `<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="4" width="4" height="16"></rect><rect x="14" y="4" width="4" height="16"></rect></svg>`;
+  const SETTINGS_KEY = "tbxm_timer_settings";
+  const STATS_KEY = "tbxm_timer_stats";
 
-  let stats = JSON.parse(localStorage.getItem("tbxm_timer_stats")) || {
-    sessions: 0,
-    totalTime: 0,
-  };
+  const pad = (value) => String(value).padStart(2, "0");
 
-  const STATS_CONSENT_KEY = "tbxm_timer_stats_consent";
-
-  const isStatsEnabled = () =>
-    localStorage.getItem(STATS_CONSENT_KEY) === "granted";
-
-  function setStatsEnabled(enabled) {
-    localStorage.setItem(STATS_CONSENT_KEY, enabled ? "granted" : "denied");
-    updateStatsToggleUI();
-  }
-
-  function updateStatsToggleUI() {
-    const enabled = isStatsEnabled();
-    statsToggle.checked = enabled;
-    statsToggleDesc.textContent = enabled
-      ? "On. Completed sessions are counted in this browser."
-      : "Off. Completed sessions are not counted.";
-  }
-
-  function updateStatsUI() {
-    sessionsCountEl.textContent = stats.sessions;
-    if (stats.totalTime < 60) {
-      totalFocusTimeEl.textContent = `${stats.totalTime}m`;
-    } else {
-      const hrs = Math.floor(stats.totalTime / 60);
-      const mins = stats.totalTime % 60;
-      totalFocusTimeEl.textContent = `${hrs}h ${mins}m`;
+  function readJson(key, fallback) {
+    try {
+      const raw = localStorage.getItem(key);
+      const parsed = raw ? JSON.parse(raw) : null;
+      return parsed && typeof parsed === "object" ? parsed : fallback;
+    } catch {
+      return fallback;
     }
   }
 
-  clearStatsBtn.addEventListener("click", () => {
-    stats = { sessions: 0, totalTime: 0 };
-    localStorage.setItem("tbxm_timer_stats", JSON.stringify(stats));
-    updateStatsUI();
-  });
+  function writeJson(key, value) {
+    try {
+      localStorage.setItem(key, JSON.stringify(value));
+    } catch {
+      // Storage can be unavailable (private mode or blocked cookies).
+    }
+  }
 
-  updateStatsUI();
+  const storedSettings = readJson(SETTINGS_KEY, {});
+  const settings = {
+    sound:
+      typeof storedSettings.sound === "string" &&
+      ["digital", "beep", "chime"].includes(storedSettings.sound)
+        ? storedSettings.sound
+        : "digital",
+    volume:
+      typeof storedSettings.volume === "number" &&
+      storedSettings.volume >= 0 &&
+      storedSettings.volume <= 100
+        ? Math.round(storedSettings.volume)
+        : 70,
+  };
+
+  const storedStats = readJson(STATS_KEY, {});
+  const stats = {
+    completed:
+      typeof storedStats.completed === "number" && storedStats.completed >= 0
+        ? Math.floor(storedStats.completed)
+        : 0,
+    totalSeconds:
+      typeof storedStats.totalSeconds === "number" &&
+      storedStats.totalSeconds >= 0
+        ? Math.floor(storedStats.totalSeconds)
+        : 0,
+  };
+
+  const SOUNDS = [
+    {
+      id: "digital",
+      name: "Classic Digital",
+      description: "Sharp electronic beeps",
+    },
+    {
+      id: "beep",
+      name: "Retro Beep",
+      description: "Simple low retro pulse",
+    },
+    {
+      id: "chime",
+      name: "Gentle Chime",
+      description: "Soft ascending notes",
+    },
+  ];
+
+  /* ---------- Audio ---------- */
 
   let audioCtx = null;
-  let masterVolume = 0.5;
+
   function getAudioCtx() {
-    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-    if (audioCtx.state === "suspended") audioCtx.resume();
+    const AudioCtor = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtor) return null;
+    if (!audioCtx) {
+      try {
+        audioCtx = new AudioCtor();
+      } catch {
+        return null;
+      }
+    }
+    if (audioCtx.state === "suspended") {
+      audioCtx.resume().catch(() => {});
+    }
     return audioCtx;
   }
 
-  function playTone(freq, duration, vol = 0.3, type = "square") {
+  function playTone(frequency, duration, level, type, delay = 0) {
     const ctx = getAudioCtx();
-    const osc = ctx.createOscillator();
+    if (!ctx) return;
+    const volume = Math.max(0, Math.min(1, settings.volume / 100));
+    const gainLevel = Math.max(0.0001, level * volume);
+    const start = ctx.currentTime + delay;
+
+    const oscillator = ctx.createOscillator();
     const gain = ctx.createGain();
-    osc.type = type;
-    osc.frequency.value = freq;
-    gain.gain.value = vol * masterVolume;
-    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + duration);
-    osc.connect(gain);
+    oscillator.type = type;
+    oscillator.frequency.setValueAtTime(frequency, start);
+    gain.gain.setValueAtTime(0.0001, start);
+    gain.gain.linearRampToValueAtTime(gainLevel, start + 0.012);
+    gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+
+    oscillator.connect(gain);
     gain.connect(ctx.destination);
-    osc.start(ctx.currentTime);
-    osc.stop(ctx.currentTime + duration);
+    oscillator.start(start);
+    oscillator.stop(start + duration + 0.03);
   }
 
   const alarmSounds = {
     digital() {
-      [0, 0.2, 0.4].forEach((delay) => {
-        setTimeout(() => playTone(880, 0.15, 0.4), delay * 1000);
-        setTimeout(() => playTone(660, 0.15, 0.4), (delay + 0.1) * 1000);
+      [0, 0.36, 0.72].forEach((delay) => {
+        playTone(880, 0.14, 0.32, "square", delay);
+        playTone(660, 0.14, 0.32, "square", delay + 0.17);
       });
     },
     beep() {
-      [0, 0.3, 0.6].forEach((delay) => {
-        setTimeout(() => playTone(440, 0.25, 0.4, "sawtooth"), delay * 1000);
+      [0, 0.4, 0.8].forEach((delay) => {
+        playTone(440, 0.3, 0.32, "sawtooth", delay);
       });
     },
     chime() {
-      [523, 659, 784, 1047].forEach((freq, i) => {
-        setTimeout(() => playTone(freq, 0.6, 0.3, "sine"), i * 200);
+      [523.25, 659.25, 783.99, 1046.5].forEach((frequency, index) => {
+        playTone(frequency, 0.75, 0.24, "sine", index * 0.18);
       });
     },
   };
 
-  let currentAlarm = "digital";
-
-  let timerInterval;
-  let totalSeconds = 25 * 60;
-  let remainingSeconds = totalSeconds;
-  let isRunning = false;
-
-  const circumference = 2 * Math.PI * 160;
-  progressCircle.style.strokeDasharray = circumference;
-
-  const volumeSlider = document.getElementById("alarm-volume");
-  const soundSelect = document.getElementById("alarm-sound-select");
-
-  function updateVolumeUI(value) {
-    const vol = Number(value);
-    masterVolume = vol / 100;
-    volumeSlider.style.setProperty("--volume-fill", `${vol}%`);
+  function playSound(id) {
+    if (settings.volume <= 0) return;
+    const sound = alarmSounds[id] || alarmSounds.digital;
+    sound();
   }
 
-  soundSelect.addEventListener("change", (e) => {
-    currentAlarm = e.target.value;
-    alarmSounds[currentAlarm]();
-  });
+  /* ---------- Timer state ---------- */
 
-  volumeSlider.addEventListener("input", (e) => updateVolumeUI(e.target.value));
-  updateVolumeUI(volumeSlider.value);
+  let durationMs = 0;
+  let remainingMs = 0;
+  let sessionDurationMs = 0;
+  let running = false;
+  let endTimestamp = 0;
+  let intervalId = null;
+  let editing = false;
 
-  const selectContainers = document.querySelectorAll(
-    ".custom-select-container",
-  );
-  selectContainers.forEach((container) => {
-    const trigger = container.querySelector(".select-trigger");
-    const options = container.querySelectorAll(".select-option");
-    const nativeSelect = document.getElementById(container.dataset.id);
-    const labelSpan = trigger.querySelector("span");
+  function formatTime(totalSeconds) {
+    const seconds = Math.max(0, Math.ceil(totalSeconds));
+    const hours = Math.floor(seconds / 3600);
+    const minutes = Math.floor((seconds % 3600) / 60);
+    const secs = seconds % 60;
 
-    trigger.addEventListener("click", (e) => {
-      e.stopPropagation();
-      selectContainers.forEach((c) => {
-        if (c !== container) c.classList.remove("active");
-      });
-      container.classList.toggle("active");
-    });
-
-    options.forEach((option) => {
-      option.addEventListener("click", () => {
-        const val = option.dataset.value;
-
-        if (val === "custom") {
-          customInputs.classList.add("active");
-          applyCustomBtn.classList.add("active");
-        } else if (container.dataset.id === "timer-mode") {
-          customInputs.classList.remove("active");
-          applyCustomBtn.classList.remove("active");
-          changeMode(parseInt(val, 10) * 60, false);
-        }
-
-        labelSpan.textContent = option.textContent;
-        options.forEach((opt) => opt.classList.remove("selected"));
-        option.classList.add("selected");
-        nativeSelect.value = val;
-        container.classList.remove("active");
-        nativeSelect.dispatchEvent(new Event("change"));
-      });
-    });
-  });
-
-  applyCustomBtn.addEventListener("click", () => {
-    const h = parseInt(customH.value) || 0;
-    const m = parseInt(customM.value) || 0;
-    const s = parseInt(customS.value) || 0;
-
-    const totalSecs = h * 3600 + m * 60 + s;
-    if (totalSecs <= 0) return;
-
-    const triggerLabel = document.querySelector(".select-trigger span");
-    triggerLabel.textContent = `Custom (${h > 0 ? h + ":" : ""}${pad(m)}:${pad(s)})`;
-
-    changeMode(totalSecs, true);
-  });
-
-  document.addEventListener("click", () => {
-    selectContainers.forEach((c) => c.classList.remove("active"));
-  });
-
-  function updateDisplay() {
-    const hours = Math.floor(remainingSeconds / 3600);
-    const minutes = Math.floor((remainingSeconds % 3600) / 60);
-    const seconds = remainingSeconds % 60;
-
-    const timeString =
-      hours > 0
-        ? `${pad(hours)}:${pad(minutes)}:${pad(seconds)}`
-        : `${pad(minutes)}:${pad(seconds)}`;
-    timeDisplay.classList.toggle("long-format", hours > 0);
-
-    timeDisplay.textContent = timeString;
-    document.title = `${timeString} - Pomodoro Timer`;
-
-    const offset =
-      circumference - (remainingSeconds / totalSeconds) * circumference;
-    progressCircle.style.strokeDashoffset = offset;
-  }
-
-  function changeMode(seconds, isCustom = false) {
-    pauseTimer();
-    totalSeconds = seconds;
-    remainingSeconds = totalSeconds;
-
-    if (isCustom) {
-      timeLabel.textContent = "Custom";
-      progressCircle.classList.remove("break-mode");
-    } else if (seconds === 25 * 60) {
-      timeLabel.textContent = "Focus";
-      progressCircle.classList.remove("break-mode");
-    } else {
-      timeLabel.textContent = seconds === 5 * 60 ? "Short Break" : "Long Break";
-      progressCircle.classList.add("break-mode");
+    if (hours > 0) {
+      return `${pad(hours)}:${pad(minutes)}:${pad(secs)}`;
     }
+    return `${pad(minutes)}:${pad(secs)}`;
+  }
 
-    updateDisplay();
+  function currentDisplayText() {
+    return formatTime(remainingMs / 1000);
+  }
+
+  function updateButtons() {
+    toggleLabel.textContent = running ? "Pause" : "Start";
+    playIcon.toggleAttribute("hidden", running);
+    pauseIcon.toggleAttribute("hidden", !running);
+    toggleBtn.setAttribute(
+      "aria-label",
+      running ? "Pause timer" : "Start timer",
+    );
+    toggleBtn.disabled = !running && remainingMs <= 0;
+    resetBtn.disabled = !running && durationMs <= 0 && remainingMs <= 0;
+    display.readOnly = running;
+    display.classList.toggle("is-editing", editing);
+  }
+
+  function render() {
+    if (!editing) {
+      display.value = currentDisplayText();
+    }
+    updateButtons();
+  }
+
+  function clearIntervalIfNeeded() {
+    if (intervalId !== null) {
+      clearInterval(intervalId);
+      intervalId = null;
+    }
+  }
+
+  function startTimer() {
+    if (running) return;
+    if (editing) commitInput();
+    if (remainingMs <= 0) return;
+
+    getAudioCtx();
+    running = true;
+    endTimestamp = Date.now() + remainingMs;
+    intervalId = setInterval(tick, 100);
+    render();
+  }
+
+  function pauseTimer() {
+    if (!running) return;
+    const now = Date.now();
+    remainingMs = Math.max(0, endTimestamp - now);
+    running = false;
+    clearIntervalIfNeeded();
+
+    if (remainingMs <= 0) {
+      finishTimer();
+      return;
+    }
+    render();
+  }
+
+  function tick() {
+    if (!running) return;
+    remainingMs = Math.max(0, endTimestamp - Date.now());
+    if (remainingMs <= 0) {
+      remainingMs = 0;
+      finishTimer();
+      return;
+    }
+    render();
+  }
+
+  function finishTimer() {
+    clearIntervalIfNeeded();
+    running = false;
+    editing = false;
+    remainingMs = 0;
+
+    playSound(settings.sound);
+
+    stats.completed += 1;
+    stats.totalSeconds += Math.round(sessionDurationMs / 1000);
+    writeJson(STATS_KEY, stats);
+    updateStatsUI();
+
+    render();
+    openModal(finishedModal);
+    doneBtn.focus();
+  }
+
+  function resetTimer() {
+    clearIntervalIfNeeded();
+    running = false;
+    editing = false;
+    display.classList.remove("is-invalid");
+    remainingMs = durationMs;
+    sessionDurationMs = durationMs;
+    render();
   }
 
   function toggleTimer() {
-    if (isRunning) {
+    if (running) {
       pauseTimer();
     } else {
       startTimer();
     }
   }
 
-  function startTimer() {
-    if (remainingSeconds === 0) return;
+  /* ---------- Time input ---------- */
 
-    isRunning = true;
-    startText.textContent = "Pause Timer";
-    startIcon.innerHTML = pauseIcon;
+  function formatDigits(digits) {
+    return digits.replace(/(\d{2})(?=\d)/g, "$1:");
+  }
 
-    if ("Notification" in window && Notification.permission === "default") {
-      Notification.requestPermission();
+  function parseInput(raw) {
+    const digits = String(raw || "").replace(/\D/g, "");
+    if (!digits) return { valid: false, seconds: 0 };
+    if (digits.length > 6) return { valid: false, seconds: 0 };
+
+    const groups = [];
+    for (let i = 0; i < digits.length; i += 2) {
+      groups.push(digits.slice(i, i + 2));
     }
 
-    timerInterval = setInterval(() => {
-      remainingSeconds--;
-      updateDisplay();
+    if (groups.length === 1) {
+      return { valid: true, seconds: Number(groups[0]) * 60 };
+    }
 
-      if (remainingSeconds <= 0) {
-        clearInterval(timerInterval);
-        isRunning = false;
-        alarmSounds[currentAlarm]();
+    if (groups.length === 2) {
+      const minutes = Number(groups[0]);
+      const seconds = Number(groups[1]);
+      if (seconds >= 60) return { valid: false, seconds: 0 };
+      return { valid: true, seconds: minutes * 60 + seconds };
+    }
 
-        if ("Notification" in window && Notification.permission === "granted") {
-          new Notification("Timer Finished!", {
-            body: `${timeLabel.textContent} session has ended!`,
-            icon: "/.assets/logo/fav.png",
-          });
-        }
+    const hours = Number(groups[0]);
+    const minutes = Number(groups[1]);
+    const seconds = Number(groups[2]);
+    if (minutes >= 60 || seconds >= 60) {
+      return { valid: false, seconds: 0 };
+    }
+    return { valid: true, seconds: hours * 3600 + minutes * 60 + seconds };
+  }
 
-        if (
-          isStatsEnabled() &&
-          timeLabel.textContent !== "Short Break" &&
-          timeLabel.textContent !== "Long Break"
-        ) {
-          stats.sessions++;
-          stats.totalTime += Math.round(totalSeconds / 60);
-          localStorage.setItem("tbxm_timer_stats", JSON.stringify(stats));
-          updateStatsUI();
-        }
+  let invalidTimeout = null;
 
-        startText.textContent = "Start Timer";
-        startIcon.innerHTML = playIcon;
+  function flashInvalid() {
+    display.classList.remove("is-invalid");
+    // Restart the shake animation if it is already running.
+    void display.offsetWidth;
+    display.classList.add("is-invalid");
+    clearTimeout(invalidTimeout);
+    invalidTimeout = setTimeout(() => {
+      display.classList.remove("is-invalid");
+    }, 650);
+  }
+
+  function beginEditing() {
+    if (running || editing) return;
+    editing = true;
+    display.classList.remove("is-invalid");
+    display.value = "";
+    render();
+  }
+
+  function commitInput() {
+    if (!editing) return;
+    const parsed = parseInput(display.value);
+
+    if (parsed.valid) {
+      editing = false;
+      durationMs = parsed.seconds * 1000;
+      remainingMs = durationMs;
+      sessionDurationMs = durationMs;
+      display.classList.remove("is-invalid");
+      render();
+    } else {
+      editing = false;
+      flashInvalid();
+      render();
+    }
+  }
+
+  display.addEventListener("focus", () => {
+    if (!running) beginEditing();
+  });
+
+  // Clear the displayed time as soon as the user clicks/taps the field, before
+  // the browser's native focus/click behavior can keep the old value visible.
+  display.addEventListener("pointerdown", (event) => {
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    if (!running) beginEditing();
+  });
+
+  display.addEventListener("click", () => {
+    if (!running) beginEditing();
+  });
+
+  display.addEventListener("input", () => {
+    if (!editing) {
+      editing = true;
+      display.classList.remove("is-invalid");
+    }
+    const digits = display.value.replace(/\D/g, "").slice(0, 6);
+    const formatted = formatDigits(digits);
+    if (display.value !== formatted) {
+      display.value = formatted;
+    }
+    try {
+      display.setSelectionRange(formatted.length, formatted.length);
+    } catch {
+      // Ignore browsers that do not support selection on this input.
+    }
+  });
+
+  display.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" || event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      if (editing) commitInput();
+      display.blur();
+    }
+  });
+
+  display.addEventListener("blur", () => {
+    if (editing) commitInput();
+  });
+
+  document.addEventListener(
+    "pointerdown",
+    (event) => {
+      if (editing && event.target !== display) {
+        commitInput();
+        display.blur();
       }
-    }, 1000);
-  }
+    },
+    true,
+  );
 
-  function pauseTimer() {
-    isRunning = false;
-    clearInterval(timerInterval);
-    startText.textContent = "Resume Timer";
-    startIcon.innerHTML = playIcon;
-  }
-
-  function resetTimer() {
-    pauseTimer();
-    remainingSeconds = totalSeconds;
-    updateDisplay();
-    startText.textContent = "Start Timer";
-  }
-
-  startBtn.addEventListener("click", toggleTimer);
+  toggleBtn.addEventListener("click", toggleTimer);
   resetBtn.addEventListener("click", resetTimer);
 
-  const isNativeFullscreen = () => Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+  /* ---------- Fullscreen ---------- */
 
-  const setFullscreen = (on) => {
-    timerMainArea.classList.toggle("fullscreen", on);
-    fullscreenBtn.innerHTML = on
-      ? `<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3v3a2 2 0 0 1-2 2H3m18 0h-3a2 2 0 0 1-2-2V3m0 18v-3a2 2 0 0 1 2-2h3M3 16h3a2 2 0 0 1 2 2v3"></path></svg>`
-      : `<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"></path></svg>`;
-  };
+  const ICON_EXPAND = fullscreenBtn.innerHTML;
+  const ICON_COMPRESS =
+    '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3v3a2 2 0 0 1-2 2H3m18 0h-3a2 2 0 0 1-2-2V3m0 18v-3a2 2 0 0 1 2-2h3M3 16h3a2 2 0 0 1 2 2v3"></path></svg>';
 
-  fullscreenBtn.addEventListener("click", () => {
-    if (!timerMainArea.classList.contains("fullscreen")) {
-      setFullscreen(true);
-      if (timerMainArea.requestFullscreen) {
-        timerMainArea.requestFullscreen().catch((err) => console.error(err));
-      } else if (timerMainArea.webkitRequestFullscreen) {
-        timerMainArea.webkitRequestFullscreen();
-      }
-    } else {
-      setFullscreen(false);
-      if (isNativeFullscreen()) {
-        if (document.exitFullscreen) {
-          document.exitFullscreen();
-        } else if (document.webkitExitFullscreen) {
-          document.webkitExitFullscreen();
-        }
-      }
-    }
-  });
-
-  const updateFullscreenIcon = () => {
-    setFullscreen(isNativeFullscreen());
-  };
-
-  document.addEventListener("fullscreenchange", updateFullscreenIcon);
-  document.addEventListener("webkitfullscreenchange", updateFullscreenIcon);
-
-  document.addEventListener("keydown", (e) => {
-    const activeElement = document.activeElement;
-    if (
-      activeElement &&
-      (activeElement.tagName === "INPUT" ||
-        activeElement.tagName === "SELECT" ||
-        activeElement.tagName === "TEXTAREA")
-    ) {
-      return;
-    }
-    if (isOverlayOpen()) return;
-    if (e.code === "Space") {
-      e.preventDefault();
-      toggleTimer();
-    } else if (e.key.toLowerCase() === "r") {
-      resetTimer();
-    } else if (e.key.toLowerCase() === "f") {
-      fullscreenBtn.click();
-    }
-  });
-
-  const advancedOptions = document.getElementById("advanced-options");
-  const advancedOptionsBtn = document.getElementById("advanced-options-btn");
-  const advancedOptionsContent = document.getElementById(
-    "advanced-options-content",
-  );
-
-  function setAdvancedOptionsOpen(open) {
-    advancedOptions.classList.toggle("open", open);
-    advancedOptionsBtn.setAttribute("aria-expanded", String(open));
-    advancedOptionsContent.setAttribute("aria-hidden", String(!open));
-    advancedOptionsContent.inert = !open;
-  }
-
-  advancedOptionsBtn.addEventListener("click", () => {
-    setAdvancedOptionsOpen(!advancedOptions.classList.contains("open"));
-  });
-
-  const viewStatsBtn = document.getElementById("view-stats-btn");
-  const statsModal = document.getElementById("stats-modal");
-  const closeStatsModal = document.getElementById("close-stats-modal");
-  const statsModalContent = document.getElementById("stats-modal-content");
-  const focusSettingsBtn = document.getElementById("focus-settings-btn");
-  const focusSettingsModal = document.getElementById("focus-settings-modal");
-  const focusSettingsContent = document.getElementById(
-    "focus-settings-content",
-  );
-  const closeFocusSettingsBtn = document.getElementById("close-focus-settings");
-
-  function isOverlayOpen() {
-    return (
-      statsModal.style.display === "flex" ||
-      statsConsentModal.style.display === "flex" ||
-      focusSettingsModal.style.display === "flex"
+  function isNativeFullscreen() {
+    return Boolean(
+      document.fullscreenElement || document.webkitFullscreenElement,
     );
   }
 
-  function showOverlay(overlay, panel) {
-    overlay.style.display = "flex";
-    setTimeout(() => {
-      overlay.style.opacity = "1";
-      panel.style.transform = "scale(1)";
-    }, 10);
+  function applyFullscreenUI(on) {
+    card.classList.toggle("is-fullscreen", on);
+    document.body.classList.toggle("timer-fullscreen-open", on);
+    fullscreenBtn.innerHTML = on ? ICON_COMPRESS : ICON_EXPAND;
+    fullscreenBtn.setAttribute(
+      "aria-label",
+      on ? "Exit fullscreen" : "Enter fullscreen",
+    );
+    fullscreenBtn.title = on ? "Exit fullscreen" : "Fullscreen";
   }
 
-  function hideOverlay(overlay, panel) {
-    overlay.style.opacity = "0";
-    panel.style.transform = "scale(0.95)";
-    setTimeout(() => {
-      overlay.style.display = "none";
-    }, 300);
-  }
+  function enterFullscreen() {
+    const root = document.documentElement;
+    const request =
+      root.requestFullscreen || root.webkitRequestFullscreen || null;
 
-  function openModal() {
-    showOverlay(statsModal, statsModalContent);
-    updateStatsUI();
-  }
-
-  function closeModal() {
-    hideOverlay(statsModal, statsModalContent);
-  }
-
-  function openFocusSettings() {
-    updateStatsToggleUI();
-    showOverlay(focusSettingsModal, focusSettingsContent);
-  }
-
-  function closeFocusSettings() {
-    hideOverlay(focusSettingsModal, focusSettingsContent);
-  }
-
-  let statsConsentOpen = false;
-
-  function openStatsConsent() {
-    statsConsentOpen = true;
-    showOverlay(statsConsentModal, statsConsentContent);
-  }
-
-  function answerStatsConsent(enabled) {
-    statsConsentOpen = false;
-    setStatsEnabled(enabled);
-    hideOverlay(statsConsentModal, statsConsentContent);
-    openModal();
-  }
-
-  function dismissStatsConsent() {
-    if (!statsConsentOpen) return;
-    statsConsentOpen = false;
-    setStatsEnabled(false);
-    hideOverlay(statsConsentModal, statsConsentContent);
-  }
-
-  viewStatsBtn.addEventListener("click", () => {
-    if (localStorage.getItem(STATS_CONSENT_KEY) === null) {
-      openStatsConsent();
+    if (request) {
+      try {
+        const result = request.call(root);
+        if (result && typeof result.catch === "function") {
+          result
+            .then(() => applyFullscreenUI(true))
+            .catch(() => applyFullscreenUI(true));
+        } else {
+          applyFullscreenUI(true);
+        }
+      } catch {
+        applyFullscreenUI(true);
+      }
     } else {
-      openModal();
+      applyFullscreenUI(true);
+    }
+  }
+
+  function exitFullscreen() {
+    if (isNativeFullscreen()) {
+      if (document.exitFullscreen) {
+        document.exitFullscreen().catch(() => applyFullscreenUI(false));
+      } else if (document.webkitExitFullscreen) {
+        document.webkitExitFullscreen();
+      }
+    }
+    applyFullscreenUI(false);
+  }
+
+  fullscreenBtn.addEventListener("click", () => {
+    const isOn = card.classList.contains("is-fullscreen");
+    if (isOn) {
+      exitFullscreen();
+    } else {
+      enterFullscreen();
     }
   });
-  closeStatsModal.addEventListener("click", closeModal);
-  focusSettingsBtn.addEventListener("click", openFocusSettings);
-  closeFocusSettingsBtn.addEventListener("click", closeFocusSettings);
 
-  statsConsentAccept.addEventListener("click", () => answerStatsConsent(true));
-  statsConsentDecline.addEventListener("click", () =>
-    answerStatsConsent(false),
-  );
+  function syncFullscreen() {
+    applyFullscreenUI(isNativeFullscreen());
+  }
 
-  let pressStartedOnConsentOverlay = false;
+  document.addEventListener("fullscreenchange", syncFullscreen);
+  document.addEventListener("webkitfullscreenchange", syncFullscreen);
 
-  // Ignore text selections that start inside the panel and end outside it.
-  statsConsentModal.addEventListener("pointerdown", (e) => {
-    pressStartedOnConsentOverlay = e.target === statsConsentModal;
+  /* ---------- Modals ---------- */
+
+  function openModal(modal) {
+    document.querySelectorAll(".timer-modal.is-open").forEach((open) => {
+      if (open !== modal) {
+        open.classList.remove("is-open");
+        open.setAttribute("aria-hidden", "true");
+      }
+    });
+    modal.classList.add("is-open");
+    modal.setAttribute("aria-hidden", "false");
+    document.body.style.overflow = "hidden";
+  }
+
+  function closeModal(modal) {
+    modal.classList.remove("is-open");
+    modal.setAttribute("aria-hidden", "true");
+    if (!document.querySelector(".timer-modal.is-open")) {
+      document.body.style.overflow = "";
+    }
+  }
+
+  function closeTopModal() {
+    const open = document.querySelector(".timer-modal.is-open");
+    if (!open) return false;
+    if (open === finishedModal) {
+      doneBtn.click();
+    } else {
+      closeModal(open);
+    }
+    return true;
+  }
+
+  document.querySelectorAll(".timer-modal").forEach((modal) => {
+    modal.addEventListener("click", (event) => {
+      if (event.target === modal && modal !== finishedModal) {
+        closeModal(modal);
+      }
+    });
   });
 
-  statsConsentModal.addEventListener("click", (e) => {
-    if (e.target === statsConsentModal && pressStartedOnConsentOverlay) {
-      dismissStatsConsent();
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !editing) {
+      if (closeTopModal()) {
+        event.preventDefault();
+        return;
+      }
+      if (
+        card.classList.contains("is-fullscreen") &&
+        !isNativeFullscreen()
+      ) {
+        applyFullscreenUI(false);
+      }
     }
   });
 
-  document.addEventListener("keydown", (e) => {
-    if (e.key !== "Escape") return;
-    dismissStatsConsent();
-    if (focusSettingsModal.style.display === "flex") closeFocusSettings();
-    if (statsModal.style.display === "flex") closeModal();
+  /* ---------- Sound modal ---------- */
+
+  const CHECK_ICON =
+    '<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg>';
+  const PLAY_ICON =
+    '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"></polygon></svg>';
+
+  function selectSound(id, preview) {
+    settings.sound = id;
+    writeJson(SETTINGS_KEY, settings);
+    renderSounds();
+    if (preview) playSound(id);
+  }
+
+  function renderSounds() {
+    soundList.innerHTML = "";
+    SOUNDS.forEach((sound) => {
+      const option = document.createElement("button");
+      option.type = "button";
+      option.className = "timer-sound-option";
+      option.dataset.sound = sound.id;
+      option.setAttribute("role", "radio");
+      const active = settings.sound === sound.id;
+      option.setAttribute("aria-checked", String(active));
+      option.classList.toggle("is-active", active);
+      option.innerHTML = `
+        <span class="timer-sound-check" aria-hidden="true">${CHECK_ICON}</span>
+        <span class="timer-sound-info">
+          <strong>${sound.name}</strong>
+          <small>${sound.description}</small>
+        </span>
+        <span class="timer-sound-play" aria-hidden="true">${PLAY_ICON}</span>
+      `;
+      option.addEventListener("click", () => selectSound(sound.id, true));
+      soundList.appendChild(option);
+    });
+  }
+
+  function updateVolumeUI() {
+    volumeInput.value = String(settings.volume);
+    volumeInput.style.setProperty("--volume-fill", `${settings.volume}%`);
+    volumeValue.textContent = `${settings.volume}%`;
+  }
+
+  volumeInput.addEventListener("input", () => {
+    settings.volume = Number(volumeInput.value);
+    writeJson(SETTINGS_KEY, settings);
+    updateVolumeUI();
   });
 
-  let pressStartedOnStatsOverlay = false;
-  statsModal.addEventListener("pointerdown", (e) => {
-    pressStartedOnStatsOverlay = e.target === statsModal;
-  });
-  statsModal.addEventListener("click", (e) => {
-    if (e.target === statsModal && pressStartedOnStatsOverlay) closeModal();
+  volumeInput.addEventListener("change", () => {
+    if (settings.volume > 0) playSound(settings.sound);
   });
 
-  let pressStartedOnFocusOverlay = false;
-  focusSettingsModal.addEventListener("pointerdown", (e) => {
-    pressStartedOnFocusOverlay = e.target === focusSettingsModal;
+  songBtn.addEventListener("click", () => {
+    renderSounds();
+    updateVolumeUI();
+    openModal(soundModal);
   });
-  focusSettingsModal.addEventListener("click", (e) => {
-    if (e.target === focusSettingsModal && pressStartedOnFocusOverlay) closeFocusSettings();
+  soundClose.addEventListener("click", () => closeModal(soundModal));
+
+  /* ---------- Stats modal ---------- */
+
+  function formatTotalTime(totalSeconds) {
+    if (totalSeconds < 60) return `${totalSeconds}s`;
+    const hours = Math.floor(totalSeconds / 3600);
+    const minutes = Math.floor((totalSeconds % 3600) / 60);
+    const seconds = totalSeconds % 60;
+    if (hours > 0) {
+      return minutes > 0 ? `${hours}h ${minutes}m` : `${hours}h`;
+    }
+    if (seconds > 0) return `${minutes}m ${seconds}s`;
+    return `${minutes}m`;
+  }
+
+  function updateStatsUI() {
+    statCompleted.textContent = String(stats.completed);
+    statTotal.textContent = formatTotalTime(stats.totalSeconds);
+  }
+
+  statsBtn.addEventListener("click", () => {
+    updateStatsUI();
+    openModal(statsModal);
+  });
+  statsClose.addEventListener("click", () => closeModal(statsModal));
+
+  /* ---------- Finished modal ---------- */
+
+  doneBtn.addEventListener("click", () => {
+    closeModal(finishedModal);
+    running = false;
+    editing = false;
+    remainingMs = 0;
+    render();
   });
 
-  statsToggle.addEventListener("change", () => {
-    setStatsEnabled(statsToggle.checked);
+  restartBtn.addEventListener("click", () => {
+    closeModal(finishedModal);
+    remainingMs = durationMs;
+    sessionDurationMs = durationMs;
+    render();
+    startTimer();
   });
 
-  updateDisplay();
+  addMinuteBtn.addEventListener("click", () => {
+    closeModal(finishedModal);
+    remainingMs = 60 * 1000;
+    sessionDurationMs = remainingMs;
+    render();
+    startTimer();
+  });
+
+  /* ---------- Init ---------- */
+
+  renderSounds();
+  updateVolumeUI();
+  updateStatsUI();
+  applyFullscreenUI(false);
+  resetTimer();
 });

@@ -234,15 +234,15 @@
     },
     {
       "id": "timer",
-      "name": "Pomodoro Timer",
+      "name": "Timer",
       "emoji": "⏱️",
-      "description": "Stay focused with timed work sessions",
+      "description": "Set a simple countdown timer with fullscreen mode, alarm sounds and stats",
       "url": "/tools/timer/timer",
       "category": "productivity",
       "clientSide": true,
-      "keywords": ["timer", "pomodoro", "focus", "productivity", "clock", "time", "break", "study", "work"],
+      "keywords": ["timer", "countdown", "alarm", "stopwatch", "time", "minutes", "seconds", "fullscreen", "productivity"],
       "details": {
-        "Features": "Custom durations, break intervals, notifications"
+        "Features": "Countdown display, fullscreen mode, alarm sounds, volume control and local stats"
       }
     },
     {
