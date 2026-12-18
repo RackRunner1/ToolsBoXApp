@@ -20,6 +20,94 @@
     <link rel="stylesheet" href="../../style.css" />
 
     <style>
+      .timer-card[data-timer-theme="blue"] {
+        --card-bg: #0f172a;
+        --card-border: #1e293b;
+        --primary-color: #3b82f6;
+        --primary-hover: #2563eb;
+        --primary-glow: rgba(59, 130, 246, 0.5);
+        --timer-accent-rgb: 59, 130, 246;
+        --timer-accent-text: #93c5fd;
+        --timer-fullscreen-bg: #020617;
+      }
+
+      .timer-card[data-timer-theme="nebula"] {
+        --card-bg: #130f2a;
+        --card-border: #2b2150;
+        --primary-color: #a78bfa;
+        --primary-hover: #8b5cf6;
+        --primary-glow: rgba(167, 139, 250, 0.5);
+        --timer-accent-rgb: 167, 139, 250;
+        --timer-accent-text: #c4b5fd;
+        --timer-fullscreen-bg: #060217;
+      }
+
+      .timer-card[data-timer-theme="ocean"] {
+        --card-bg: #08202a;
+        --card-border: #123845;
+        --primary-color: #06b6d4;
+        --primary-hover: #0891b2;
+        --primary-glow: rgba(6, 182, 212, 0.5);
+        --timer-accent-rgb: 6, 182, 212;
+        --timer-accent-text: #67e8f9;
+        --timer-fullscreen-bg: #011018;
+      }
+
+      .timer-card[data-timer-theme="forest"] {
+        --card-bg: #0a1f1a;
+        --card-border: #17382f;
+        --primary-color: #10b981;
+        --primary-hover: #059669;
+        --primary-glow: rgba(16, 185, 129, 0.5);
+        --timer-accent-rgb: 16, 185, 129;
+        --timer-accent-text: #6ee7b7;
+        --timer-fullscreen-bg: #02100c;
+      }
+
+      .timer-card[data-timer-theme="sunset"] {
+        --card-bg: #21120a;
+        --card-border: #3b2416;
+        --primary-color: #f97316;
+        --primary-hover: #ea580c;
+        --primary-glow: rgba(249, 115, 22, 0.5);
+        --timer-accent-rgb: 249, 115, 22;
+        --timer-accent-text: #fdba74;
+        --timer-fullscreen-bg: #120601;
+      }
+
+      .timer-card[data-timer-theme="sakura"] {
+        --card-bg: #21101a;
+        --card-border: #3b1c2b;
+        --primary-color: #ec4899;
+        --primary-hover: #db2777;
+        --primary-glow: rgba(236, 72, 153, 0.5);
+        --timer-accent-rgb: 236, 72, 153;
+        --timer-accent-text: #f9a8d4;
+        --timer-fullscreen-bg: #15040e;
+      }
+
+      .timer-card[data-timer-theme="crimson"] {
+        --card-bg: #220c0c;
+        --card-border: #3d1818;
+        --primary-color: #ef4444;
+        --primary-hover: #dc2626;
+        --primary-glow: rgba(239, 68, 68, 0.5);
+        --timer-accent-rgb: 239, 68, 68;
+        --timer-accent-text: #fca5a5;
+        --timer-fullscreen-bg: #140303;
+      }
+
+      .timer-card[data-timer-theme="mono"] {
+        --card-bg: #151b23;
+        --card-border: #2a3441;
+        --primary-color: #94a3b8;
+        --primary-hover: #64748b;
+        --primary-glow: rgba(148, 163, 184, 0.5);
+        --timer-accent-rgb: 148, 163, 184;
+        --timer-accent-text: #e2e8f0;
+        --timer-fullscreen-bg: #080b10;
+      }
+
       .timer-layout {
         display: flex;
         justify-content: center;
@@ -31,6 +119,9 @@
       }
 
       .timer-card {
+        --timer-accent-rgb: 59, 130, 246;
+        --timer-accent-text: #93c5fd;
+        --timer-fullscreen-bg: #020617;
         position: relative;
         display: flex;
         flex-direction: column;
@@ -41,7 +132,7 @@
         min-height: 540px;
         padding: 4.75rem 3rem 3rem;
         background:
-          radial-gradient(120% 90% at 50% 0%, rgba(59, 130, 246, 0.13), transparent 60%),
+          radial-gradient(120% 90% at 50% 0%, rgba(var(--timer-accent-rgb), 0.13), transparent 60%),
           var(--card-bg);
         border: 1px solid var(--card-border);
         border-radius: 1.75rem;
@@ -139,7 +230,7 @@
       }
 
       .timer-display::selection {
-        background: rgba(59, 130, 246, 0.35);
+        background: rgba(var(--timer-accent-rgb), 0.35);
       }
 
       .timer-display:hover:not([readonly]) {
@@ -148,8 +239,8 @@
 
       .timer-display:focus {
         outline: none;
-        background: rgba(59, 130, 246, 0.07);
-        box-shadow: 0 0 0 1px rgba(59, 130, 246, 0.28);
+        background: rgba(var(--timer-accent-rgb), 0.07);
+        box-shadow: 0 0 0 1px rgba(var(--timer-accent-rgb), 0.28);
       }
 
       .timer-display[readonly] {
@@ -214,9 +305,9 @@
       }
 
       .timer-btn-primary {
-        background: linear-gradient(135deg, #3b82f6, #2563eb);
+        background: linear-gradient(135deg, var(--primary-color), var(--primary-hover));
         color: #fff;
-        box-shadow: 0 12px 28px -14px rgba(59, 130, 246, 0.9);
+        box-shadow: 0 12px 28px -14px rgba(var(--timer-accent-rgb), 0.9);
       }
 
       .timer-btn-primary:hover:not(:disabled) {
@@ -259,8 +350,8 @@
         margin: 0;
         padding: 5rem 2rem 3rem;
         background:
-          radial-gradient(90% 70% at 50% 0%, rgba(59, 130, 246, 0.18), transparent 60%),
-          #020617;
+          radial-gradient(90% 70% at 50% 0%, rgba(var(--timer-accent-rgb), 0.18), transparent 60%),
+          var(--timer-fullscreen-bg);
         border: none;
         border-radius: 0;
       }
@@ -399,7 +490,7 @@
 
       .timer-sound-option.is-active {
         color: #dbeafe;
-        background: rgba(59, 130, 246, 0.13);
+        background: rgba(var(--timer-accent-rgb), 0.13);
         border-color: var(--primary-color);
         box-shadow: 0 0 0 1px var(--primary-color);
       }
@@ -450,7 +541,7 @@
       }
 
       .timer-sound-option.is-active .timer-sound-info small {
-        color: #93c5fd;
+        color: var(--timer-accent-text);
       }
 
       .timer-sound-play {
@@ -459,7 +550,7 @@
       }
 
       .timer-sound-option.is-active .timer-sound-play {
-        color: #93c5fd;
+        color: var(--timer-accent-text);
       }
 
       .timer-volume {
@@ -478,7 +569,7 @@
       }
 
       .timer-volume-head span {
-        color: #93c5fd;
+        color: var(--timer-accent-text);
         font-family: var(--font-mono);
         font-size: 0.74rem;
       }
@@ -508,6 +599,122 @@
         height: 6px;
         border-radius: 3px;
         background: var(--primary-color);
+      }
+
+      #theme-modal .timer-modal-box {
+        max-width: 960px;
+        padding: 2rem 2.25rem 2.25rem;
+      }
+
+      .timer-theme-list {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 1.15rem;
+        margin-top: 1.5rem;
+        padding: 4px;
+        overflow-y: auto;
+        max-height: 560px;
+      }
+
+      .timer-theme-option {
+        display: flex;
+        flex-direction: column;
+        gap: 0.55rem;
+        padding: 0;
+        background: transparent;
+        border: 0;
+        border-radius: 0.8rem;
+        color: #cbd5e1;
+        font: inherit;
+        text-align: left;
+        cursor: pointer;
+        transition: color 0.2s ease;
+      }
+
+      .timer-theme-option:hover,
+      .timer-theme-option.is-active {
+        color: #f8fafc;
+      }
+
+      .timer-theme-option:focus-visible {
+        outline: none;
+      }
+
+      .timer-theme-preview {
+        display: block;
+        width: 100%;
+        aspect-ratio: 4 / 3;
+        background:
+          radial-gradient(
+            110% 85% at 50% 0%,
+            var(--preview-glow, rgba(59, 130, 246, 0.45)),
+            transparent 65%
+          ),
+          var(--preview-bg, #0f172a);
+        border: 2px solid rgba(255, 255, 255, 0.08);
+        border-radius: 0.8rem;
+        transition:
+          border-color 0.2s ease,
+          box-shadow 0.2s ease,
+          transform 0.2s ease;
+      }
+
+      .timer-theme-option:hover .timer-theme-preview {
+        border-color: rgba(255, 255, 255, 0.24);
+        transform: translateY(-1px);
+      }
+
+      .timer-theme-option.is-active .timer-theme-preview,
+      .timer-theme-option:focus-visible .timer-theme-preview {
+        border-color: var(--primary-color);
+        box-shadow: 0 0 0 2px var(--primary-color);
+      }
+
+      .timer-theme-option[data-theme="blue"] .timer-theme-preview {
+        --preview-bg: #0f172a;
+        --preview-glow: rgba(59, 130, 246, 0.45);
+      }
+
+      .timer-theme-option[data-theme="nebula"] .timer-theme-preview {
+        --preview-bg: #130f2a;
+        --preview-glow: rgba(167, 139, 250, 0.45);
+      }
+
+      .timer-theme-option[data-theme="ocean"] .timer-theme-preview {
+        --preview-bg: #08202a;
+        --preview-glow: rgba(6, 182, 212, 0.45);
+      }
+
+      .timer-theme-option[data-theme="forest"] .timer-theme-preview {
+        --preview-bg: #0a1f1a;
+        --preview-glow: rgba(16, 185, 129, 0.45);
+      }
+
+      .timer-theme-option[data-theme="sunset"] .timer-theme-preview {
+        --preview-bg: #21120a;
+        --preview-glow: rgba(249, 115, 22, 0.45);
+      }
+
+      .timer-theme-option[data-theme="sakura"] .timer-theme-preview {
+        --preview-bg: #21101a;
+        --preview-glow: rgba(236, 72, 153, 0.45);
+      }
+
+      .timer-theme-option[data-theme="crimson"] .timer-theme-preview {
+        --preview-bg: #220c0c;
+        --preview-glow: rgba(239, 68, 68, 0.45);
+      }
+
+      .timer-theme-option[data-theme="mono"] .timer-theme-preview {
+        --preview-bg: #151b23;
+        --preview-glow: rgba(148, 163, 184, 0.4);
+      }
+
+      .timer-theme-meta {
+        display: block;
+        padding: 0 0.15rem 0.15rem;
+        font-size: 0.82rem;
+        font-weight: 600;
       }
 
       .timer-stats-grid {
@@ -557,10 +764,10 @@
         width: 56px;
         height: 56px;
         margin-bottom: 1rem;
-        background: rgba(59, 130, 246, 0.15);
-        border: 1px solid rgba(59, 130, 246, 0.3);
+        background: rgba(var(--timer-accent-rgb), 0.15);
+        border: 1px solid rgba(var(--timer-accent-rgb), 0.3);
         border-radius: 50%;
-        color: #60a5fa;
+        color: var(--timer-accent-text);
       }
 
       .timer-finished-title {
@@ -593,6 +800,69 @@
         font-size: 0.82rem;
       }
 
+      /* ---------- SEO content ---------- */
+      .timer-info-wrap {
+        width: 100%;
+        max-width: 1120px;
+        margin: 1.5rem auto 4rem;
+        padding: 0 2rem;
+      }
+
+      .timer-info {
+        background: var(--card-bg);
+        border: 1px solid var(--card-border);
+        border-radius: 1.25rem;
+        padding: 2rem;
+        color: #94a3b8;
+        line-height: 1.7;
+      }
+
+      .timer-info h2 {
+        color: #fff;
+        font-size: 1.5rem;
+        margin: 0 0 0.75rem;
+      }
+
+      .timer-info h2:not(:first-child) {
+        margin-top: 2.5rem;
+      }
+
+      .timer-info h3 {
+        color: #cbd5e1;
+        font-size: 1.1rem;
+        margin: 1.5rem 0 0.5rem;
+      }
+
+      .timer-info p {
+        margin: 0 0 0.75rem;
+      }
+
+      .timer-info ol,
+      .timer-info ul {
+        margin: 0 0 0.75rem;
+        padding-left: 1.25rem;
+      }
+
+      .timer-info li {
+        margin-bottom: 0.5rem;
+      }
+
+      .timer-info strong {
+        color: #e2e8f0;
+        font-weight: 600;
+      }
+
+      body > .suggestions-panel {
+        margin-top: 1.5rem;
+        margin-bottom: 1.5rem;
+      }
+
+      @media (max-width: 1024px) {
+        .timer-info-wrap {
+          padding: 0 1.5rem;
+        }
+      }
+
       @media (max-width: 768px) {
         .timer-layout {
           padding: 0 1.25rem;
@@ -611,6 +881,24 @@
       }
 
       @media (max-width: 480px) {
+        .timer-info-wrap {
+          margin: 1.5rem auto 3rem;
+          padding: 0 0.75rem;
+        }
+
+        .timer-info {
+          padding: 1.5rem 1rem;
+          border-radius: 1rem;
+        }
+
+        .timer-info h2 {
+          font-size: 1.25rem;
+        }
+
+        .timer-info h2:not(:first-child) {
+          margin-top: 2rem;
+        }
+
         .timer-layout {
           padding: 0 0.9rem;
         }
@@ -619,8 +907,13 @@
           border-radius: 1.4rem;
         }
 
+        .timer-corner {
+          gap: 0.35rem;
+        }
+
         .timer-text-btn {
-          padding: 0 0.6rem;
+          padding: 0 0.45rem;
+          gap: 0.3rem;
           font-size: 0.74rem;
         }
 
@@ -636,6 +929,16 @@
 
         .timer-modal-box {
           padding: 1.35rem;
+        }
+
+        #theme-modal .timer-modal-box {
+          padding: 1.5rem 1.15rem 1.5rem;
+        }
+
+        .timer-theme-list {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+          gap: 0.75rem;
+          max-height: 68vh;
         }
       }
 
@@ -715,6 +1018,28 @@
         </div>
 
         <div class="timer-corner timer-corner-right">
+          <button type="button" class="timer-text-btn" id="timer-theme-btn">
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <circle cx="13.5" cy="6.5" r=".5" fill="currentColor" />
+              <circle cx="17.5" cy="10.5" r=".5" fill="currentColor" />
+              <circle cx="8.5" cy="7.5" r=".5" fill="currentColor" />
+              <circle cx="6.5" cy="12.5" r=".5" fill="currentColor" />
+              <path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z" />
+            </svg>
+            <span>Theme</span>
+          </button>
+
           <button type="button" class="timer-text-btn" id="timer-song-btn">
             <svg
               xmlns="http://www.w3.org/2000/svg"
@@ -819,6 +1144,113 @@
       </section>
     </main>
 
+    <section class="timer-info-wrap" id="timer-info" aria-labelledby="timer-info-title">
+      <article class="timer-info">
+        <h2 id="timer-info-title">Free online countdown timer</h2>
+        <p>
+          <strong>Timer</strong> is a simple countdown timer you can use right
+          in your browser. Set any duration from a few seconds to several
+          hours, press start and follow the remaining time on a large, clear
+          display. When the countdown reaches zero, an alarm sound plays and a
+          notification window lets you restart the timer or add one more
+          minute.
+        </p>
+        <p>
+          The tool runs entirely on your device. No account, installation or
+          internet connection is required once the page is loaded, and your
+          timer settings and statistics stay in your browser.
+        </p>
+
+        <h2>How to use the countdown timer</h2>
+        <ol>
+          <li>
+            <strong>Set the duration:</strong> click the time display and type
+            the time in <strong>MM:SS</strong> or <strong>HH:MM:SS</strong>
+            format, for example <strong>30</strong> for thirty seconds,
+            <strong>05:00</strong> for five minutes or
+            <strong>01:30:00</strong> for ninety minutes, then press Enter.
+          </li>
+          <li>
+            <strong>Start or pause:</strong> press <strong>Start</strong> to
+            begin the countdown. Press <strong>Pause</strong> at any time to
+            stop and resume from the same point.
+          </li>
+          <li>
+            <strong>Choose an alarm sound:</strong> open <strong>Song</strong>
+            to pick between Classic Digital, Retro Beep and Gentle Chime, and
+            adjust the volume to suit your surroundings.
+          </li>
+          <li>
+            <strong>When time is up:</strong> click <strong>Done</strong> to
+            close the alert, <strong>Restart the Timer</strong> to run the same
+            duration again or <strong>+1 min</strong> to keep the countdown
+            going for one extra minute.
+          </li>
+        </ol>
+
+        <h2>Timer features</h2>
+        <ul>
+          <li>
+            <strong>Fullscreen mode:</strong> expand the timer to fill the
+            screen, which is convenient for classrooms, workouts, cooking or
+            timing a presentation on a second monitor.
+          </li>
+          <li>
+            <strong>Three alarm sounds:</strong> select an electronic beep, a
+            retro pulse or a soft chime, with a volume slider from muted to
+            100%.
+          </li>
+          <li>
+            <strong>Simple controls:</strong> start, pause, reset, restart and
+            add one minute directly from the finished timer window.
+          </li>
+          <li>
+            <strong>Private statistics:</strong> open <strong>Stats</strong> to
+            see how many timers you have completed and the total time counted,
+            stored only in this browser.
+          </li>
+        </ul>
+
+        <h2>What can you use a timer for?</h2>
+        <ul>
+          <li>Timing recipes, baking and French press coffee.</li>
+          <li>Short work sessions, study sprints and focused reading.</li>
+          <li>Interval training, stretching and workout sets.</li>
+          <li>Time limits for quizzes, speeches and exams.</li>
+          <li>Limiting screen time, breaks and household chores.</li>
+          <li>Board games, turn timers and escape room challenges.</li>
+        </ul>
+
+        <h2>Frequently asked questions</h2>
+        <h3>Is this timer free to use?</h3>
+        <p>
+          Yes. Timer is completely free, has no ads and does not require an
+          account or sign-up.
+        </p>
+
+        <h3>Does the timer keep running in the background?</h3>
+        <p>
+          Yes. The countdown is based on your device's clock, so switching
+          tabs or minimising the browser does not stop it. The alarm plays
+          when the page is active again.
+        </p>
+
+        <h3>Is my timer data private?</h3>
+        <p>
+          Yes. The countdown, your chosen sound, the volume and your completed
+          timer statistics are processed locally in your browser and are never
+          uploaded to a server.
+        </p>
+
+        <h3>Can I use the timer offline?</h3>
+        <p>
+          Once the page has loaded in your browser, the timer works without a
+          network connection. You can also enter fullscreen mode and use it on
+          a phone, tablet, laptop or desktop.
+        </p>
+      </article>
+    </section>
+
     <div class="timer-modal" id="sound-modal" role="dialog" aria-modal="true" aria-labelledby="sound-modal-title" aria-hidden="true">
       <div class="timer-modal-box">
         <div class="timer-modal-head">
@@ -872,6 +1304,36 @@
             <input type="range" id="timer-volume" min="0" max="100" step="1" value="70" />
           </div>
         </div>
+      </div>
+    </div>
+
+    <div class="timer-modal" id="theme-modal" role="dialog" aria-modal="true" aria-labelledby="theme-modal-title" aria-hidden="true">
+      <div class="timer-modal-box">
+        <div class="timer-modal-head">
+          <div>
+            <h2 class="timer-modal-title" id="theme-modal-title">Theme</h2>
+            <p class="timer-modal-subtitle">Choose the background and accent color of the timer.</p>
+          </div>
+          <button type="button" class="timer-modal-close" id="theme-close" aria-label="Close themes">
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M18 6 6 18" />
+              <path d="m6 6 12 12" />
+            </svg>
+          </button>
+        </div>
+
+        <div class="timer-theme-list" id="timer-theme-list" role="radiogroup" aria-label="Theme"></div>
       </div>
     </div>
 
