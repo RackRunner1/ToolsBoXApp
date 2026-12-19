@@ -151,6 +151,12 @@ for path in paths:
             new,
             flags=re.IGNORECASE | re.DOTALL,
         )
+    new = re.sub(
+        r'\s*<div\b[^>]*class="[^"]*\bny-actions\b[^"]*"[^>]*>.*?</div\s*>',
+        "",
+        new,
+        flags=re.IGNORECASE | re.DOTALL,
+    )
 
     if new == raw:
         continue
