@@ -128,30 +128,40 @@ else:
 PYEOF
 
 WEB_DIR="$WEB_DIR" python3 - <<'PYEOF'
+import glob
 import os
 import re
 
-path = os.path.join(os.environ["WEB_DIR"], "tools", "new-year-countdown", "new-year-countdown.html")
-if not os.path.isfile(path):
-    print("(skipped) tools/new-year-countdown/new-year-countdown.html not found in the web copy.")
+ny_dir = os.path.join(os.environ["WEB_DIR"], "tools", "new-year-countdown")
+paths = sorted(glob.glob(os.path.join(ny_dir, "new-year-countdown*.html")))
+if not paths:
+    print("(skipped) tools/new-year-countdown/new-year-countdown*.html not found in the web copy.")
     raise SystemExit(0)
 
-with open(path, encoding="utf-8") as f:
-    raw = f.read()
+removed_any = False
+for path in paths:
+    with open(path, encoding="utf-8") as f:
+        raw = f.read()
 
-new = re.sub(
-    r'\s*<section class="ny-info">.*?</section>',
-    "",
-    raw,
-    flags=re.IGNORECASE | re.DOTALL,
-)
+    new = raw
+    for cls in ("ny-summary", "ny-metrics-section", "ny-info"):
+        new = re.sub(
+            rf'\s*<section class="{cls}"[^>]*>.*?</section>',
+            "",
+            new,
+            flags=re.IGNORECASE | re.DOTALL,
+        )
 
-if new == raw:
-    print("new-year: info section not found, nothing to do.")
-else:
+    if new == raw:
+        continue
+
     with open(path, "w", encoding="utf-8", newline="") as f:
         f.write(new)
-    print("new-year: 'How the New Year countdown works' section removed.")
+    removed_any = True
+    print(f"new-year: SEO content cards removed from {os.path.basename(path)}.")
+
+if not removed_any:
+    print("new-year: SEO content cards not found, nothing to do.")
 PYEOF
 
 WEB_DIR="$WEB_DIR" python3 - <<'PYEOF'
@@ -185,6 +195,107 @@ else:
     with open(path, "w", encoding="utf-8", newline="") as f:
         f.write(new)
     print("new-year: lede card removed.")
+PYEOF
+
+WEB_DIR="$WEB_DIR" python3 - <<'PYEOF'
+import os
+import re
+
+path = os.path.join(os.environ["WEB_DIR"], "tools", "blur", "blur.html")
+if not os.path.isfile(path):
+    print("(skipped) tools/blur/blur.html not found in the web copy.")
+    raise SystemExit(0)
+
+with open(path, encoding="utf-8") as f:
+    raw = f.read()
+
+new = re.sub(
+    r'\s*<section\b[^>]*class="[^"]*\bblur-info-wrap\b[^"]*"[^>]*>.*?</section\s*>',
+    "",
+    raw,
+    flags=re.IGNORECASE | re.DOTALL,
+)
+
+if new == raw:
+    print("blur: SEO content card not found, nothing to do.")
+else:
+    with open(path, "w", encoding="utf-8", newline="") as f:
+        f.write(new)
+    print("blur: SEO content card removed.")
+PYEOF
+
+WEB_DIR="$WEB_DIR" python3 - <<'PYEOF'
+import os
+import re
+
+path = os.path.join(os.environ["WEB_DIR"], "tools", "calculator", "calculator.html")
+if not os.path.isfile(path):
+    print("(skipped) tools/calculator/calculator.html not found in the web copy.")
+    raise SystemExit(0)
+
+with open(path, encoding="utf-8") as f:
+    raw = f.read()
+
+match = re.search(
+    r'\s*<div\b[^>]*class="[^"]*\bcalc-info-wrap\b[^"]*"[^>]*>',
+    raw,
+    re.IGNORECASE,
+)
+if not match:
+    print("calculator: SEO content card not found, nothing to do.")
+    raise SystemExit(0)
+
+# Walk to the matching closing tag so the nested FAQ stays inside the removal.
+depth = 0
+end = -1
+for tag in re.finditer(r'</?div\b[^>]*>', raw[match.start():], re.IGNORECASE):
+    if tag.group(0).startswith("</"):
+        depth -= 1
+        if depth == 0:
+            end = match.start() + tag.end()
+            break
+    else:
+        depth += 1
+
+if end == -1:
+    print("calculator: malformed SEO content card, nothing to do.")
+    raise SystemExit(0)
+
+new = raw[:match.start()] + raw[end:]
+
+if new == raw:
+    print("calculator: SEO content card not found, nothing to do.")
+else:
+    with open(path, "w", encoding="utf-8", newline="") as f:
+        f.write(new)
+    print("calculator: SEO content card removed.")
+PYEOF
+
+WEB_DIR="$WEB_DIR" python3 - <<'PYEOF'
+import os
+import re
+
+path = os.path.join(os.environ["WEB_DIR"], "tools", "timer", "timer.html")
+if not os.path.isfile(path):
+    print("(skipped) tools/timer/timer.html not found in the web copy.")
+    raise SystemExit(0)
+
+with open(path, encoding="utf-8") as f:
+    raw = f.read()
+
+new = re.sub(
+    r'\s*<section\b[^>]*class="[^"]*\btimer-info-wrap\b[^"]*"[^>]*>.*?</section\s*>',
+    "",
+    raw,
+    flags=re.IGNORECASE | re.DOTALL,
+)
+
+if new == raw:
+    print("timer: SEO content card not found, nothing to do.")
+else:
+    with open(path, "w", encoding="utf-8", newline="") as f:
+        f.write(new)
+    print("timer: SEO content card removed.")
 PYEOF
 
 WEB_DIR="$WEB_DIR" python3 - <<'PYEOF'
