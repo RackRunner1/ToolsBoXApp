@@ -16,6 +16,7 @@
     <meta property="og:description" content="Generate custom QR codes for links, text, Wi-Fi and more in seconds. Choose colors and size, then download as PNG — free, no sign-up, all in your browser." />
 
     <link rel="icon" href="../../.assets/logo/fav.png" />
+    <script src="/ui/favicon.js"></script>
     <link rel="apple-touch-icon" href="/apple-touch-icon.png">
     <link rel="stylesheet" href="../../style.css" />
 
@@ -599,8 +600,9 @@
         padding: 4px;
         background: #fff;
         /* Nested border radius: inner = outer radius - card padding */
-        border-radius: calc(
-          var(--qr-logo-card-radius) - var(--qr-logo-card-padding)
+        border-radius: max(
+          var(--radius-control),
+          calc(var(--qr-logo-card-radius) - var(--qr-logo-card-padding))
         );
       }
 
@@ -631,8 +633,9 @@
         background: rgba(255, 255, 255, 0.06);
         border: 1px solid rgba(255, 255, 255, 0.1);
         /* Nested border radius: inner = outer radius - card padding */
-        border-radius: calc(
-          var(--qr-logo-card-radius) - var(--qr-logo-card-padding)
+        border-radius: max(
+          var(--radius-control),
+          calc(var(--qr-logo-card-radius) - var(--qr-logo-card-padding))
         );
         color: #cbd5e1;
         font: inherit;
@@ -679,8 +682,9 @@
         background: rgba(59, 130, 246, 0.2);
         box-shadow: 0 0 0 1px rgba(59, 130, 246, 0.5);
         /* Nested border radius: inner = outer radius - control padding */
-        border-radius: calc(
-          var(--qr-segmented-radius) - var(--qr-segmented-padding)
+        border-radius: max(
+          var(--radius-control),
+          calc(var(--qr-segmented-radius) - var(--qr-segmented-padding))
         );
         transform: translateX(0);
         transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1),
@@ -696,8 +700,9 @@
         background: transparent;
         border: 0;
         /* Nested border radius: inner = outer radius - control padding */
-        border-radius: calc(
-          var(--qr-segmented-radius) - var(--qr-segmented-padding)
+        border-radius: max(
+          var(--radius-control),
+          calc(var(--qr-segmented-radius) - var(--qr-segmented-padding))
         );
         color: #94a3b8;
         font: inherit;

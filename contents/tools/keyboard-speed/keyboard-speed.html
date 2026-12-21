@@ -9,6 +9,7 @@
     />
     <title>Typing Speed Test: Measure Your WPM (TBXM)</title>
     <link rel="icon" href="../../.assets/logo/fav.png" />
+    <script src="/ui/favicon.js"></script>
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="stylesheet" href="../../style.css" />
     <style>
@@ -413,8 +414,9 @@
         background: transparent;
         border: none;
         /* Nested border radius: inner = outer radius - menu padding */
-        border-radius: calc(
-          var(--lang-menu-radius) - var(--lang-menu-padding)
+        border-radius: max(
+          var(--radius-control),
+          calc(var(--lang-menu-radius) - var(--lang-menu-padding))
         );
         color: #cbd5e1;
         font: inherit;
