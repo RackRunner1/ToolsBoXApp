@@ -154,7 +154,7 @@
         font-weight: 600;
       }
 
-      body > .suggestions-panel {
+      main > .suggestions-panel {
         margin-top: 1.5rem;
         margin-bottom: 1.5rem;
       }
@@ -235,7 +235,9 @@
   </head>
 
   <body class="tool-page">
+    <a class="skip-link" href="#main-content">Skip to main content</a>
     <div id="navbar-placeholder"></div>
+    <main id="main-content" tabindex="-1">
     <div class="hero-section">
       <h1 class="page-title">Blur an Image</h1>
       <p class="subtitle">Protect privacy by blurring sensitive parts of your images.</p>
@@ -563,6 +565,7 @@
         </p>
       </article>
     </section>
+    </main>
 
     <script type="module" src="./blur.js"></script>
 
