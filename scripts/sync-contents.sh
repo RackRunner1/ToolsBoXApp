@@ -22,7 +22,7 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SYNC_DIRS=(.assets public tools ui)
 SYNC_FILES=(index.html style.css)
 EXCLUDE_DIRS=(og .github scripts pages)
-EXCLUDE_FILES=(sitemap.xml robots.txt llms.txt README.md LICENSE CONTRIBUTING.md .gitignore edition.txt '**/apple-touch-icon.png' 'tools/new-year-countdown/new-year-countdown-*.html')
+EXCLUDE_FILES=(sitemap.xml robots.txt llms.txt README.md LICENSE CONTRIBUTING.md SECURITY.md .gitignore edition.txt '**/apple-touch-icon.png' 'tools/new-year-countdown/new-year-countdown-*.html' '.assets/logo/fav-black.png')
 
 exclude_files() {
   local pattern file
