@@ -70,3 +70,13 @@ paru -S toolsboxapp-bin
 - Update: `tbxa update` (or `tbxm update`)
 - Uninstall: `tbxa uninstall` (or `tbxm uninstall`)
 
+## Getting Help and Contributing
+
+| Topic | Where |
+| --- | --- |
+| Ideas | [GitHub Discussions](https://github.com/RackRunner1/ToolsBoXMachine/discussions) on `RackRunner1/ToolsBoXMachine` |
+| Help and other questions | [GitHub Discussions](https://github.com/RackRunner1/ToolsBoXMachine/discussions) on `RackRunner1/ToolsBoXMachine` |
+| Bugs | [Issues](https://github.com/RackRunner1/ToolsBoXApp/issues) on `RackRunner1/ToolsBoXApp` |
+| Fixes and features | [Pull requests](https://github.com/RackRunner1/ToolsBoXApp/pulls) on `RackRunner1/ToolsBoXApp` |
+| Security reports | Email [security@tbxm.org](mailto:security@tbxm.org) or use the [Security tab](https://github.com/RackRunner1/ToolsBoXApp/security) of `RackRunner1/ToolsBoXApp` |
+
