@@ -121,6 +121,8 @@
         display: flex;
         align-items: center;
         justify-content: center;
+        font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji",
+          "Twemoji Mozilla", sans-serif;
         font-size: 1.75rem;
         aspect-ratio: 1;
         border-radius: 0.5rem;
@@ -137,13 +139,6 @@
 
       .emoji-cell:active {
         transform: scale(0.95);
-      }
-
-      .emoji-cell.unsupported {
-        opacity: 0.15;
-        cursor: not-allowed;
-        pointer-events: none;
-        filter: grayscale(1);
       }
 
       .emoji-cell.copied {
