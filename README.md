@@ -80,3 +80,9 @@ paru -S toolsboxapp-bin
 | Fixes and features | [Pull requests](https://github.com/RackRunner1/ToolsBoXApp/pulls) on `RackRunner1/ToolsBoXApp` |
 | Security reports | Email [security@tbxm.org](mailto:security@tbxm.org) or use the [Security tab](https://github.com/RackRunner1/ToolsBoXApp/security) of `RackRunner1/ToolsBoXApp` |
 
+## Contributing
+
+Please read [CONTRIBUTING.md](CONTRIBUTING.md) for development setup, required
+checks, and pull request guidelines. By participating in this project, you agree
+to follow the [Code of Conduct](CODE_OF_CONDUCT.md).
+
