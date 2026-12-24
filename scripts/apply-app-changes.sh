@@ -634,4 +634,44 @@ else:
     print("note.js: data-loss warning modal logic removed.")
 PYEOF
 
+WEB_DIR="$WEB_DIR" python3 - <<'PYEOF'
+import os
+import re
+
+path = os.path.join(os.environ["WEB_DIR"], "ui", "up-page.html")
+if not os.path.isfile(path):
+    print("(skipped) ui/up-page.html not found in the web copy.")
+    raise SystemExit(0)
+
+with open(path, encoding="utf-8") as f:
+    raw = f.read()
+
+# The desktop CSP forbids inline scripts. Move the back-to-top script into an
+# external file served from 'self' and reference it from up-page.html.
+pattern = re.compile(r'([ \t]*)<script>\s*(.*?)\s*</script>[ \t]*\r?\n?', re.IGNORECASE | re.DOTALL)
+match = pattern.search(raw)
+if not match:
+    print("up-page: no inline script found, nothing to do.")
+    raise SystemExit(0)
+
+script_body = match.group(2).strip()
+if not script_body:
+    raise SystemExit("up-page: inline script is empty, refusing to remove it.")
+
+js_path = os.path.join(os.environ["WEB_DIR"], "ui", "up-page.js")
+with open(js_path, "w", encoding="utf-8", newline="") as f:
+    f.write(script_body + "\n")
+
+indent = match.group(1)
+new = raw[:match.start()] + indent + '<script src="/ui/up-page.js"></script>\n' + raw[match.end():]
+
+remaining = re.search(r'<script(?![^>]*\bsrc=)[^>]*>', new, re.IGNORECASE)
+if remaining:
+    raise SystemExit("up-page: an inline script remains after extraction.")
+
+with open(path, "w", encoding="utf-8", newline="") as f:
+    f.write(new)
+print("up-page: inline script moved to ui/up-page.js.")
+PYEOF
+
 echo "OK: app changes applied"

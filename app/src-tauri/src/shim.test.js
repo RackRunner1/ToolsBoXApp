@@ -133,7 +133,7 @@ function dispatch(target, event) {
   }
 }
 
-function createWorld() {
+function createWorld(useInternalsOnly) {
   const document = new FakeElement('#document');
   document.readyState = 'complete';
   document.head = new FakeElement('head');
@@ -166,17 +166,20 @@ function createWorld() {
   window.window = window;
   window.self = window;
 
-  window.__TAURI__ = {
-    core: {
-      invoke: (command, payload, options2) => {
-        invokes.push({ command, payload, options: options2 });
-        if (command === 'save_download') {
-          return Promise.resolve('C:\\Users\\test\\Downloads\\file.png');
-        }
-        return Promise.resolve(undefined);
-      }
+  const invokeMock = (command, payload, options2) => {
+    invokes.push({ command, payload, options: options2 });
+    if (command === 'save_download') {
+      return Promise.resolve('C:\\Users\\test\\Downloads\\file.png');
     }
+    return Promise.resolve(undefined);
   };
+
+  if (useInternalsOnly) {
+    window.__TAURI_INTERNALS__ = { invoke: invokeMock };
+  }
+  else {
+    window.__TAURI__ = { core: { invoke: invokeMock } };
+  }
 
   const sandbox = {
     window,
@@ -279,6 +282,20 @@ async function main() {
     catch (error) {
       check('clipboard fallback: clean failure (no crash)', true);
     }
+  }
+
+  console.log('\n[4] Tauri internals fallback (withGlobalTauri disabled)');
+  {
+    const world = run(createWorld(true));
+    await tick();
+
+    const external = new FakeElement('a');
+    external.setAttribute('href', 'https://example.com/');
+    external.setAttribute('target', '_blank');
+    world.document.body.appendChild(external);
+    dispatch(external, { type: 'click', target: external });
+    check('open_external called via __TAURI_INTERNALS__',
+      world.invokes.some((entry) => entry.command === 'open_external' && entry.payload.url === 'https://example.com/'));
   }
 
   console.log('\n' + passed + ' passed, ' + failed + ' failed');
