@@ -24,7 +24,7 @@ on:
         default: false
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: daily-release
@@ -54,22 +54,32 @@ jobs:
 
       - name: Compute build date, version and options
         id: vars
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_DO_SYNC: ${{ inputs.do_sync }}
+          INPUT_DO_RELEASE: ${{ inputs.do_release }}
+          INPUT_SYNC_BRANCH: ${{ inputs.sync_branch }}
         run: |
           VERSION="$(date -u +"%-Y.%-m.%-d")"
           TAG="$(date -u +%Y%m%d)"
           DATE="$(date -u +%Y-%m-%d)"
           BRANCH="main"
-          if [ "${{ github.event_name }}" = "schedule" ]; then
+          if [ "$EVENT_NAME" = "schedule" ]; then
             DO_SYNC=true
             DO_RELEASE=true
-          elif [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            DO_SYNC="${{ inputs.do_sync }}"
-            DO_RELEASE="${{ inputs.do_release }}"
-            BRANCH="${{ inputs.sync_branch }}"
-            [ -z "$BRANCH" ] && BRANCH="main"
+          elif [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            DO_SYNC="$INPUT_DO_SYNC"
+            DO_RELEASE="$INPUT_DO_RELEASE"
+            BRANCH="${INPUT_SYNC_BRANCH:-main}"
           else
             DO_SYNC=true
             DO_RELEASE=true
+          fi
+          case "$DO_SYNC" in true|false) ;; *) echo "Invalid do_sync: $DO_SYNC" >&2; exit 1 ;; esac
+          case "$DO_RELEASE" in true|false) ;; *) echo "Invalid do_release: $DO_RELEASE" >&2; exit 1 ;; esac
+          if ! printf '%s' "$BRANCH" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9._/-]*$' || printf '%s' "$BRANCH" | grep -q '\.\.'; then
+            echo "Invalid sync_branch: $BRANCH" >&2
+            exit 1
           fi
           {
             echo "version=$VERSION"
@@ -85,13 +95,20 @@ jobs:
         id: changes
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BRANCH: ${{ steps.vars.outputs.branch }}
+          FORCE: ${{ inputs.force }}
+          REPO: ${{ github.repository }}
+          SOURCE_REPO: ${{ env.TBX_SOURCE_REPO }}
         run: |
-          BRANCH="${{ steps.vars.outputs.branch }}"
+          if ! printf '%s' "$BRANCH" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9._/-]*$' || printf '%s' "$BRANCH" | grep -q '\.\.'; then
+            echo "Invalid branch: $BRANCH" >&2
+            exit 1
+          fi
 
           LATEST_TAG="$(curl -fsSL --max-time 30 \
             -H "Authorization: Bearer $GITHUB_TOKEN" \
             -H "Accept: application/vnd.github+json" \
-            https://api.github.com/repos/${{ github.repository }}/releases/latest \
+            "https://api.github.com/repos/${REPO}/releases/latest" \
             2>/dev/null | python3 -c "import json,sys; print(json.load(sys.stdin).get('tag_name',''))" 2>/dev/null)"
           echo "last_tag=${LATEST_TAG:-}" >> "$GITHUB_OUTPUT"
 
@@ -104,7 +121,7 @@ jobs:
           fi
           echo "last_sha=${LAST_SHA:-}" >> "$GITHUB_OUTPUT"
 
-          if [ "${{ inputs.force }}" = "true" ]; then
+          if [ "$FORCE" = "true" ]; then
             echo "has_changes=true" >> "$GITHUB_OUTPUT"
             echo "Forced rebuild (force=true), skipping the upstream check."
             exit 0
@@ -117,13 +134,13 @@ jobs:
           fi
           echo "Latest release: $LATEST_TAG"
 
-          UPSTREAM_SHA="$(git ls-remote "https://github.com/${{ env.TBX_SOURCE_REPO }}.git" "refs/heads/$BRANCH" 2>/dev/null | cut -f1)"
+          UPSTREAM_SHA="$(git ls-remote "https://github.com/${SOURCE_REPO}.git" "refs/heads/$BRANCH" 2>/dev/null | cut -f1)"
           echo "Source embedded in release $LATEST_TAG: ${LAST_SHA:-unknown}"
           echo "Upstream $BRANCH HEAD: ${UPSTREAM_SHA:-unknown}"
 
           if [ -n "$LAST_SHA" ] && [ -n "$UPSTREAM_SHA" ] && [ "$LAST_SHA" = "$UPSTREAM_SHA" ]; then
             echo "has_changes=false" >> "$GITHUB_OUTPUT"
-            echo "No new commits on ${{ env.TBX_SOURCE_REPO }} ($BRANCH) since release $LATEST_TAG. Skipping the build (use force=true to rebuild anyway)."
+            echo "No new commits on ${SOURCE_REPO} ($BRANCH) since release $LATEST_TAG. Skipping the build (use force=true to rebuild anyway)."
           else
             echo "has_changes=true" >> "$GITHUB_OUTPUT"
             echo "New upstream commits detected, building."
@@ -133,6 +150,8 @@ jobs:
     needs: check
     if: needs.check.outputs.has_changes == 'true'
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
 
     steps:
       - name: Checkout
@@ -142,10 +161,14 @@ jobs:
 
       - name: Sync contents/ from ToolsBoXMachine
         if: needs.check.outputs.do_sync == 'true'
-        run: ./scripts/sync-contents.sh --source-repo "https://github.com/${{ env.TBX_SOURCE_REPO }}.git" --branch "${{ needs.check.outputs.branch }}"
+        env:
+          SYNC_BRANCH: ${{ needs.check.outputs.branch }}
+        run: ./scripts/sync-contents.sh --source-repo "https://github.com/${TBX_SOURCE_REPO}.git" --branch "$SYNC_BRANCH"
 
       - name: Commit & push contents/
         if: needs.check.outputs.do_sync == 'true'
+        env:
+          SYNC_TAG: ${{ needs.check.outputs.tag }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -154,7 +177,7 @@ jobs:
             echo "No changes in contents/ (source unchanged)."
             exit 0
           fi
-          git commit -m "chore(contents): sync ToolsBoXMachine ${{ needs.check.outputs.tag }}"
+          git commit -m "chore(contents): sync ToolsBoXMachine ${SYNC_TAG}"
           git push || { echo "Push rejected, rebasing then retrying."; git pull --rebase && git push; }
 
       - name: Prepare web assets (embedded into the binary)
@@ -173,8 +196,10 @@ jobs:
         run: ./scripts/generate-icons.sh
 
       - name: Inject the build version
+        env:
+          APP_VERSION: ${{ needs.check.outputs.version }}
         run: |
-          python3 - "app/src-tauri/tauri.conf.json" "${{ needs.check.outputs.version }}" <<'PYEOF'
+          python3 - "app/src-tauri/tauri.conf.json" "$APP_VERSION" <<'PYEOF'
           import re, sys
           path, version = sys.argv[1], sys.argv[2]
           with open(path, encoding="utf-8") as f:
@@ -276,8 +301,10 @@ jobs:
           cat artifacts/checksums.txt
 
       - name: Build the Arch Linux package (.pkg.tar.zst)
+        env:
+          APP_VERSION: ${{ needs.check.outputs.version }}
         run: |
-          ./scripts/build-arch-pkg.sh "${{ needs.check.outputs.version }}"
+          ./scripts/build-arch-pkg.sh "$APP_VERSION"
           ls -la artifacts/*.pkg.tar.zst
           (cd artifacts && sha256sum *.pkg.tar.zst >> checksums.txt)
           cat artifacts/checksums.txt
@@ -334,8 +361,10 @@ jobs:
         run: ./scripts/generate-icons.sh
 
       - name: Inject the build version
+        env:
+          APP_VERSION: ${{ needs.check.outputs.version }}
         run: |
-          python3 - "app/src-tauri/tauri.conf.json" "${{ needs.check.outputs.version }}" <<'PYEOF'
+          python3 - "app/src-tauri/tauri.conf.json" "$APP_VERSION" <<'PYEOF'
           import re, sys
           path, version = sys.argv[1], sys.argv[2]
           with open(path, encoding="utf-8") as f:
@@ -389,6 +418,8 @@ jobs:
     needs: [check, build, build-windows]
     if: needs.check.outputs.do_release == 'true' && needs.check.outputs.has_changes == 'true' && needs.build.result == 'success' && needs.build-windows.result == 'success'
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
 
     steps:
       - name: Checkout
@@ -589,6 +620,8 @@ jobs:
       - name: Publish to Arch User Repository (AUR)
         env:
           AUR_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
+          APP_VERSION: ${{ needs.check.outputs.version }}
+          RELEASE_TAG: ${{ needs.check.outputs.tag }}
         run: |
           if [ -z "$AUR_KEY" ]; then
             echo "AUR_SSH_PRIVATE_KEY is not configured in repository secrets. Skipping AUR update."
@@ -604,8 +637,8 @@ jobs:
 
           PKG_FILE="$(ls artifacts/*.pkg.tar.zst 2>/dev/null | head -n 1)"
           ./scripts/update-aur.sh \
-            --version "${{ needs.check.outputs.version }}" \
-            --tag "${{ needs.check.outputs.tag }}" \
+            --version "$APP_VERSION" \
+            --tag "$RELEASE_TAG" \
             --pkg-path "$PKG_FILE" \
             --push
 
