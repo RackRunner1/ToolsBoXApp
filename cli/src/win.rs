@@ -4,7 +4,8 @@ use std::process::Command;
 use super::ui::Ui;
 use super::{
     download_file, fetch_url, finish_error, is_newer, parse_latest_release_for,
-    release_version_or_tag, run_capture, verify_download, API_URL,
+    release_file_name, release_version_or_tag, run_capture, verify_download, TempWorkspace,
+    API_URL,
 };
 
 const UNINSTALL_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\ToolsBoXApp";
@@ -81,22 +82,21 @@ fn fetch_latest(prog: &str, op: &str) -> Result<(String, String, String), String
 }
 
 fn install(ui: &Ui, op: &str, doc: &str, tag: &str, url: &str) -> Result<(), String> {
-    let file_name = url.rsplit('/').next().unwrap_or("toolsboxapp-setup.exe");
-    let dest = std::env::temp_dir().join(format!("tbxa-{op}-{}-{file_name}", std::process::id()));
+    let file_name = release_file_name(url, "toolsboxapp-setup.exe")?;
+    let workspace = TempWorkspace::new(op)?;
+    let dest = workspace.path().join(&file_name);
 
     let downloaded = ui.spinner(&format!("Downloading {file_name}"), || {
         download_file(url, &dest)
     });
     if let Err(error) = downloaded {
-        let _ = std::fs::remove_file(&dest);
         return Err(error);
     }
 
     let verified = ui.spinner("Verifying SHA-256 checksum", || {
-        verify_download(doc, &dest, file_name, tag, op, sha256_of)
+        verify_download(doc, &dest, &file_name, tag, op, sha256_of)
     });
     if let Err(error) = verified {
-        let _ = std::fs::remove_file(&dest);
         return Err(error);
     }
 
@@ -104,7 +104,9 @@ fn install(ui: &Ui, op: &str, doc: &str, tag: &str, url: &str) -> Result<(), Str
     // stay in place until then.
     ui.spinner("Installing with the Windows installer", || {
         run_after_exit(&dest, SILENT_FLAG)
-    })
+    })?;
+    workspace.keep();
+    Ok(())
 }
 
 pub fn version(prog: &str) -> i32 {

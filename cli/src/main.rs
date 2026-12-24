@@ -497,7 +497,153 @@ fn parse_latest_release(doc: &str) -> Result<(String, String), String> {
     parse_latest_release_for(doc, ".rpm")
 }
 
+const DOWNLOAD_URL_PREFIX: &str = "https://github.com/RackRunner1/ToolsBoXApp/releases/";
+
+fn is_allowed_download_url(url: &str) -> bool {
+    url.starts_with(DOWNLOAD_URL_PREFIX)
+        && !url.contains("..")
+        && url.chars().all(|c| c.is_ascii_graphic())
+}
+
+fn release_file_name(url: &str, fallback: &str) -> Result<String, String> {
+    let candidate = url
+        .rsplit('/')
+        .next()
+        .filter(|name| !name.is_empty())
+        .unwrap_or(fallback);
+    let safe = !candidate.is_empty()
+        && candidate != "."
+        && candidate != ".."
+        && !candidate.contains('/')
+        && !candidate.contains('\\')
+        && !candidate.contains("..")
+        && !candidate
+            .chars()
+            .any(|c| c.is_control() || c.is_whitespace());
+    if !safe {
+        return Err(format!("refusing unsafe release asset name: {candidate:?}"));
+    }
+    Ok(candidate.to_string())
+}
+
+fn random_bytes(bytes: &mut [u8]) -> bool {
+    #[cfg(unix)]
+    {
+        use std::io::Read;
+        if let Ok(mut file) = std::fs::File::open("/dev/urandom") {
+            return file.read_exact(bytes).is_ok();
+        }
+        false
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = bytes;
+        false
+    }
+}
+
+fn random_token(attempt: u32) -> String {
+    use std::fmt::Write as _;
+    let mut bytes = [0u8; 16];
+    if !random_bytes(&mut bytes) {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|duration| duration.as_nanos())
+            .unwrap_or(0);
+        let seed = format!("{}-{}-{}", std::process::id(), now, attempt);
+        let mut state: u64 = 0xcbf29ce484222325;
+        for byte in seed.bytes() {
+            state ^= u64::from(byte);
+            state = state.wrapping_mul(0x100000001b3);
+        }
+        for (index, byte) in bytes.iter_mut().enumerate() {
+            state ^= (index as u64).wrapping_add(1);
+            state = state
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            *byte = (state >> 32) as u8;
+        }
+    }
+    let mut token = String::with_capacity(32);
+    for byte in bytes {
+        let _ = write!(token, "{byte:02x}");
+    }
+    token
+}
+
+#[cfg(unix)]
+fn create_private_dir(path: &std::path::Path) -> std::io::Result<()> {
+    use std::os::unix::fs::DirBuilderExt;
+    std::fs::DirBuilder::new().mode(0o700).create(path)
+}
+
+#[cfg(not(unix))]
+fn create_private_dir(path: &std::path::Path) -> std::io::Result<()> {
+    std::fs::create_dir(path)
+}
+
+struct TempWorkspace {
+    path: std::path::PathBuf,
+    keep: bool,
+}
+
+impl TempWorkspace {
+    fn new(op: &str) -> Result<Self, String> {
+        let base = std::env::temp_dir();
+        let pid = std::process::id();
+        for attempt in 0..32u32 {
+            let path = base.join(format!("tbxa-{op}-{pid}-{}", random_token(attempt)));
+            match create_private_dir(&path) {
+                Ok(()) => {
+                    return Ok(Self {
+                        path,
+                        keep: false,
+                    });
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(error) => {
+                    return Err(format!("cannot create temporary directory: {error}"));
+                }
+            }
+        }
+        Err("cannot create a unique temporary directory".to_string())
+    }
+
+    fn path(&self) -> &std::path::Path {
+        &self.path
+    }
+
+    fn keep(mut self) {
+        self.keep = true;
+    }
+}
+
+impl Drop for TempWorkspace {
+    fn drop(&mut self) {
+        if !self.keep {
+            let _ = std::fs::remove_dir_all(&self.path);
+        }
+    }
+}
+
+fn create_private_file(path: &std::path::Path) -> Result<(), String> {
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    options
+        .open(path)
+        .map(|_| ())
+        .map_err(|error| format!("cannot create temporary file {}: {error}", path.display()))
+}
+
 fn fetch_url(url: &str) -> Result<String, String> {
+    if !url.starts_with("https://") {
+        return Err("refusing non-HTTPS API URL".to_string());
+    }
     if !has_tool("curl") {
         return Err(
             "curl is required but not installed (sudo dnf install curl / sudo apt install curl / sudo pacman -S curl)."
@@ -508,6 +654,10 @@ fn fetch_url(url: &str) -> Result<String, String> {
         "curl",
         &[
             "-fsSL",
+            "--proto",
+            "=https",
+            "--proto-redir",
+            "=https",
             "--max-time",
             "60",
             "-H",
@@ -521,15 +671,23 @@ fn fetch_url(url: &str) -> Result<String, String> {
 }
 
 fn download_file(url: &str, dest: &std::path::Path) -> Result<(), String> {
+    if !is_allowed_download_url(url) {
+        return Err("refusing to download from an untrusted URL".to_string());
+    }
     if !has_tool("curl") {
         return Err(
             "curl is required but not installed (sudo dnf install curl / sudo apt install curl / sudo pacman -S curl)."
                 .to_string(),
         );
     }
+    create_private_file(dest)?;
     let status = Command::new("curl")
         .args([
             "-fsSL",
+            "--proto",
+            "=https",
+            "--proto-redir",
+            "=https",
             "--max-time",
             "600",
             "-o",
@@ -538,6 +696,7 @@ fn download_file(url: &str, dest: &std::path::Path) -> Result<(), String> {
         ])
         .status()
         .map_err(|error| {
+            let _ = std::fs::remove_file(dest);
             if error.kind() == std::io::ErrorKind::NotFound {
                 "curl is required but not installed (sudo dnf install curl / sudo apt install curl)."
                     .to_string()
@@ -547,6 +706,7 @@ fn download_file(url: &str, dest: &std::path::Path) -> Result<(), String> {
             }
         })?;
     if !status.success() {
+        let _ = std::fs::remove_file(dest);
         return Err("download failed (network issue?)".to_string());
     }
     Ok(())
@@ -886,17 +1046,11 @@ fn verify_download(
     let sums_url = find_checksums_url(doc).ok_or_else(|| {
         format!("no checksums.txt asset in release {tag}; refusing an unverifiable download.")
     })?;
-    let sums_dest = std::env::temp_dir().join(format!(
-        "tbxa-{op}-{}-checksums.txt",
-        std::process::id()
-    ));
-    if let Err(error) = download_file(&sums_url, &sums_dest) {
-        let _ = std::fs::remove_file(&sums_dest);
-        return Err(error);
-    }
-    let sums = std::fs::read_to_string(&sums_dest);
-    let _ = std::fs::remove_file(&sums_dest);
-    let sums = sums.map_err(|error| format!("cannot read checksums.txt: {error}"))?;
+    let workspace = TempWorkspace::new(op)?;
+    let sums_dest = workspace.path().join("checksums.txt");
+    download_file(&sums_url, &sums_dest)?;
+    let sums = std::fs::read_to_string(&sums_dest)
+        .map_err(|error| format!("cannot read checksums.txt: {error}"))?;
     let actual = hash(dest)?;
     check_sha256(&sums, file_name, &actual)
 }
@@ -916,33 +1070,27 @@ fn install_release(
         PkgKind::Rpm => format!("toolsboxapp-{op}.rpm"),
         PkgKind::Pacman => format!("toolsboxapp-{op}.pkg.tar.zst"),
     };
-    let file_name = url.rsplit('/').next().unwrap_or(default_name.as_str());
-    let dest = std::env::temp_dir().join(format!(
-        "tbxa-{op}-{}-{file_name}",
-        std::process::id()
-    ));
+    let file_name = release_file_name(url, &default_name)?;
+    let workspace = TempWorkspace::new(op)?;
+    let dest = workspace.path().join(&file_name);
 
     let downloaded = ui.spinner(&format!("Downloading {file_name}"), || {
         download_file(url, &dest)
     });
     if let Err(error) = downloaded {
-        let _ = std::fs::remove_file(&dest);
         return Err(error);
     }
 
     let verified = ui.spinner("Verifying SHA-256 checksum", || {
-        verify_download(doc, &dest, file_name, tag, op, sha256_of)
+        verify_download(doc, &dest, &file_name, tag, op, sha256_of)
     });
     if let Err(error) = verified {
-        let _ = std::fs::remove_file(&dest);
         return Err(error);
     }
 
-    let installed = ui.spinner(&format!("Installing with {}", manager.program()), || {
+    ui.spinner(&format!("Installing with {}", manager.program()), || {
         run_package_manager(manager, "install", &dest.to_string_lossy())
-    });
-    let _ = std::fs::remove_file(&dest);
-    installed
+    })
 }
 
 fn cmd_uninstall(prog: &str) -> i32 {
@@ -1207,5 +1355,63 @@ mod tests {
         ]}"#;
         assert!(parse_latest_release_for(arch_only, ".rpm").is_err());
         assert!(parse_latest_release_for(arch_only, ".deb").is_err());
+    }
+
+    #[test]
+    fn accepts_only_trusted_release_urls() {
+        assert!(is_allowed_download_url(
+            "https://github.com/RackRunner1/ToolsBoXApp/releases/download/20261224/app.rpm"
+        ));
+        assert!(!is_allowed_download_url(
+            "http://github.com/RackRunner1/ToolsBoXApp/releases/download/20261224/app.rpm"
+        ));
+        assert!(!is_allowed_download_url(
+            "https://github.com.evil.example/RackRunner1/ToolsBoXApp/releases/download/20261224/app.rpm"
+        ));
+        assert!(!is_allowed_download_url("https://example.com/app.rpm"));
+        assert!(!is_allowed_download_url(
+            "https://github.com/RackRunner1/ToolsBoXApp/releases/download/../../evil"
+        ));
+    }
+
+    #[test]
+    fn validates_release_asset_names() {
+        let trusted_url =
+            "https://github.com/RackRunner1/ToolsBoXApp/releases/download/20261224/toolsboxapp.rpm";
+        assert_eq!(release_file_name(trusted_url, "fallback.rpm").unwrap(), "toolsboxapp.rpm");
+        assert_eq!(
+            release_file_name("https://example.com/", "fallback.rpm").unwrap(),
+            "fallback.rpm"
+        );
+        assert!(release_file_name("https://example.com/..", "fallback.rpm").is_err());
+        assert!(release_file_name("https://example.com/a\\b.rpm", "fallback.rpm").is_err());
+        assert!(release_file_name("https://example.com/bad name.rpm", "fallback.rpm").is_err());
+    }
+
+    #[test]
+    fn creates_private_temp_workspace_and_file() {
+        let workspace = TempWorkspace::new("test").unwrap();
+        let dir = workspace.path().to_path_buf();
+        assert!(dir.is_dir());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&dir).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o700);
+        }
+
+        let file = dir.join("asset.rpm");
+        create_private_file(&file).unwrap();
+        assert!(file.is_file());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&file).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o600);
+        }
+        assert!(create_private_file(&file).is_err());
+
+        drop(workspace);
+        assert!(!dir.exists());
     }
 }
