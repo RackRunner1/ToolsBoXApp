@@ -715,22 +715,41 @@ fn download_file(url: &str, dest: &std::path::Path) -> Result<(), String> {
 }
 
 fn find_checksums_url(doc: &str) -> Option<String> {
-    let mut fallback: Option<String> = None;
     for object in json_asset_objects(doc) {
         let name = json_string_value(object, "name").unwrap_or_default();
-        let url = json_string_value(object, "browser_download_url").unwrap_or_default();
-        if url.is_empty() {
+        if name != "checksums.txt" {
             continue;
         }
-        if name == "checksums.txt" {
+        let url = json_string_value(object, "browser_download_url").unwrap_or_default();
+        if !url.is_empty() {
             return Some(url);
         }
-        let lower = name.to_lowercase();
-        if (lower.contains("sha256") || lower.contains("checksum")) && fallback.is_none() {
-            fallback = Some(url);
-        }
     }
-    fallback
+    None
+}
+
+fn is_safe_release_tag(tag: &str) -> bool {
+    !tag.is_empty()
+        && tag.len() <= 128
+        && !tag.contains("..")
+        && tag
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | '+'))
+}
+
+/// Ensure the download URL points at an asset of the exact expected release
+/// tag, not at another release or an arbitrary path of the repository.
+fn ensure_release_asset_url(url: &str, tag: &str, expected_name: &str) -> Result<(), String> {
+    if !is_safe_release_tag(tag) {
+        return Err(format!("refusing unsafe release tag: {tag:?}"));
+    }
+    let prefix = format!("{DOWNLOAD_URL_PREFIX}download/{tag}/{expected_name}");
+    if url != prefix {
+        return Err(format!(
+            "refusing release asset URL {url}: expected {prefix}"
+        ));
+    }
+    Ok(())
 }
 
 fn sha256_of(path: &std::path::Path) -> Result<String, String> {
@@ -755,6 +774,7 @@ fn sha256_of(path: &std::path::Path) -> Result<String, String> {
 }
 
 fn check_sha256(checksums: &str, asset_name: &str, actual_hash: &str) -> Result<(), String> {
+    let mut matched: Vec<&str> = Vec::new();
     for line in checksums.lines() {
         let fields: Vec<&str> = line.split_whitespace().collect();
         if fields.len() < 2 {
@@ -769,15 +789,20 @@ fn check_sha256(checksums: &str, asset_name: &str, actual_hash: &str) -> Result<
             base == asset_name || base.rsplit('/').next().unwrap_or(base) == asset_name
         });
         if named {
-            if hash.eq_ignore_ascii_case(actual_hash) {
-                return Ok(());
-            }
+            matched.push(hash);
+        }
+    }
+    if matched.is_empty() {
+        return Err(format!("no SHA-256 entry for {asset_name} in checksums.txt"));
+    }
+    for hash in matched {
+        if !hash.eq_ignore_ascii_case(actual_hash) {
             return Err(format!(
                 "SHA-256 mismatch for {asset_name} (release lists {hash}, download hashes to {actual_hash}). Aborting."
             ));
         }
     }
-    Err(format!("no SHA-256 entry for {asset_name} in checksums.txt"))
+    Ok(())
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -1048,9 +1073,15 @@ fn verify_download(
     let sums_url = find_checksums_url(doc).ok_or_else(|| {
         format!("no checksums.txt asset in release {tag}; refusing an unverifiable download.")
     })?;
+    ensure_release_asset_url(&sums_url, tag, "checksums.txt")?;
     let workspace = TempWorkspace::new(op)?;
     let sums_dest = workspace.path().join("checksums.txt");
     download_file(&sums_url, &sums_dest)?;
+    let metadata = std::fs::metadata(&sums_dest)
+        .map_err(|error| format!("cannot inspect checksums.txt: {error}"))?;
+    if metadata.len() > 1024 * 1024 {
+        return Err("checksums.txt is unexpectedly large".to_string());
+    }
     let sums = std::fs::read_to_string(&sums_dest)
         .map_err(|error| format!("cannot read checksums.txt: {error}"))?;
     let actual = hash(dest)?;
@@ -1073,6 +1104,7 @@ fn install_release(
         PkgKind::Pacman => format!("toolsboxapp-{op}.pkg.tar.zst"),
     };
     let file_name = release_file_name(url, &default_name)?;
+    ensure_release_asset_url(url, tag, &file_name)?;
     let workspace = TempWorkspace::new(op)?;
     let dest = workspace.path().join(&file_name);
 
@@ -1252,6 +1284,24 @@ mod tests {
           {"name": "app.rpm", "browser_download_url": "https://example.com/app.rpm"}
         ]}"#;
         assert_eq!(find_checksums_url(doc), None);
+        let fallback = r#"{"assets": [
+          {"name": "sha256sums.txt", "browser_download_url": "https://example.com/sha256sums.txt"},
+          {"name": "app.sha256", "browser_download_url": "https://example.com/app.sha256"}
+        ]}"#;
+        assert_eq!(find_checksums_url(fallback), None);
+    }
+
+    #[test]
+    fn binds_assets_to_the_exact_release_tag() {
+        let base = "https://github.com/RackRunner1/ToolsBoXApp/releases/download/20261225/";
+        let checksums = format!("{base}checksums.txt");
+        assert!(ensure_release_asset_url(&checksums, "20261225", "checksums.txt").is_ok());
+        let other_tag = "https://github.com/RackRunner1/ToolsBoXApp/releases/download/20261224/checksums.txt";
+        assert!(ensure_release_asset_url(other_tag, "20261225", "checksums.txt").is_err());
+        assert!(ensure_release_asset_url("https://example.com/checksums.txt", "20261225", "checksums.txt").is_err());
+        assert!(ensure_release_asset_url(&format!("{base}other.txt"), "20261225", "checksums.txt").is_err());
+        assert!(ensure_release_asset_url(&checksums, "../20261225", "checksums.txt").is_err());
+        assert!(ensure_release_asset_url(&checksums, "2026/20261225", "checksums.txt").is_err());
     }
 
     #[test]
@@ -1263,6 +1313,10 @@ mod tests {
         assert!(check_sha256(sums, "missing.rpm", &"a".repeat(64)).is_err());
         let trap = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc  app.rpm.bak\n";
         assert!(check_sha256(trap, "app.rpm", &"c".repeat(64)).is_err());
+        let conflicting = format!("{}  app.rpm\n{}  app.rpm\n", "a".repeat(64), "b".repeat(64));
+        assert!(check_sha256(&conflicting, "app.rpm", &"a".repeat(64)).is_err());
+        let duplicates = format!("{}  app.rpm\n{}  app.rpm\n", "a".repeat(64), "a".repeat(64));
+        assert!(check_sha256(&duplicates, "app.rpm", &"a".repeat(64)).is_ok());
     }
 
     #[test]

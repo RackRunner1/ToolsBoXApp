@@ -3,9 +3,9 @@ use std::process::Command;
 
 use super::ui::Ui;
 use super::{
-    download_file, fetch_url, finish_error, is_newer, parse_latest_release_for,
-    release_file_name, release_version_or_tag, run_capture, verify_download, TempWorkspace,
-    API_URL,
+    download_file, ensure_release_asset_url, fetch_url, finish_error, is_newer,
+    parse_latest_release_for, release_file_name, release_version_or_tag, run_capture,
+    verify_download, TempWorkspace, API_URL,
 };
 
 const UNINSTALL_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\ToolsBoXApp";
@@ -117,6 +117,7 @@ fn fetch_latest(prog: &str, op: &str) -> Result<(String, String, String), String
 
 fn install(ui: &Ui, op: &str, doc: &str, tag: &str, url: &str) -> Result<(), String> {
     let file_name = release_file_name(url, "toolsboxapp-setup.exe")?;
+    ensure_release_asset_url(url, tag, &file_name)?;
     let workspace = TempWorkspace::new(op)?;
     let dest = workspace.path().join(&file_name);
 
