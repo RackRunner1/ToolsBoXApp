@@ -10,7 +10,29 @@ use super::{
 
 const UNINSTALL_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\ToolsBoXApp";
 const INSTALLER_EXTENSION: &str = ".exe";
-const SILENT_FLAG: &str = "/S";
+
+// The installer and uninstaller must start after this process exits so the
+// package can replace the running tbxa.exe/tbxm.exe files. Instead of building
+// a `cmd /C` command line (which is vulnerable to shell injection through
+// file names, temp paths or registry values), hand the validated executable
+// path to PowerShell through the environment and let a constant script start
+// it with the silent flag.
+const LAUNCH_SCRIPT: &str = r#"Start-Sleep -Seconds 3
+$target = $env:TBX_LAUNCH_PROGRAM
+if (-not $target -or -not (Test-Path -LiteralPath $target -PathType Leaf)) { exit 1 }
+Start-Process -FilePath $target -ArgumentList '/S' -PassThru | Out-Null"#;
+
+fn is_safe_launch_target(path: &Path) -> bool {
+    path.is_file()
+        && path
+            .extension()
+            .and_then(|extension| extension.to_str())
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("exe"))
+        && path
+            .to_string_lossy()
+            .chars()
+            .all(|character| !character.is_control() && character != '\0')
+}
 
 fn parse_reg_value(output: &str, name: &str) -> Option<String> {
     output.lines().find_map(|line| {
@@ -58,16 +80,28 @@ fn sha256_of(path: &Path) -> Result<String, String> {
         .ok_or_else(|| "could not read the SHA-256 digest of the download.".to_string())
 }
 
-fn run_after_exit(program: &Path, args: &str) -> Result<(), String> {
+fn run_after_exit(program: &Path) -> Result<(), String> {
+    if !is_safe_launch_target(program) {
+        return Err("refusing to launch an unsafe executable path".to_string());
+    }
     #[cfg(windows)]
     use std::os::windows::process::CommandExt;
 
-    let line = format!("/C ping -n 3 127.0.0.1 >NUL & \"{}\" {args}", program.display());
-    let mut command = Command::new("cmd");
+    let mut command = Command::new("powershell.exe");
+    command
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-WindowStyle",
+            "Hidden",
+            "-Command",
+            LAUNCH_SCRIPT,
+        ])
+        .env("TBX_LAUNCH_PROGRAM", program.as_os_str());
     #[cfg(windows)]
-    command.raw_arg(line);
-    #[cfg(not(windows))]
-    command.arg(line);
+    command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     command
         .spawn()
         .map(|_| ())
@@ -103,7 +137,7 @@ fn install(ui: &Ui, op: &str, doc: &str, tag: &str, url: &str) -> Result<(), Str
     // The installer runs once this process exits, so the downloaded file must
     // stay in place until then.
     ui.spinner("Installing with the Windows installer", || {
-        run_after_exit(&dest, SILENT_FLAG)
+        run_after_exit(&dest)
     })?;
     workspace.keep();
     Ok(())
@@ -199,11 +233,19 @@ pub fn uninstall(prog: &str) -> i32 {
             );
         }
     };
+    let target = Path::new(&command);
+    if !is_safe_launch_target(target) {
+        return finish_error(
+            &ui,
+            "Uninstall failed",
+            &format!("{prog} uninstall: uninstaller is missing or invalid: {command}"),
+        );
+    }
 
     ui.step("Using method: Windows uninstaller");
 
     let removed = ui.spinner("Running the uninstaller", || {
-        run_after_exit(Path::new(&command), SILENT_FLAG)
+        run_after_exit(target)
     });
     if let Err(error) = removed {
         return finish_error(&ui, "Uninstall failed", &format!("{prog} uninstall: {error}"));
@@ -233,5 +275,20 @@ mod tests {
             parse_reg_value(output, "UninstallString").as_deref(),
             Some("\"C:\\Users\\Jo Doe\\AppData\\Local\\toolsboxapp\\uninstall.exe\"")
         );
+    }
+
+    #[test]
+    fn only_launches_existing_exe_files() {
+        assert!(!is_safe_launch_target(Path::new("")));
+        assert!(!is_safe_launch_target(Path::new("C:\\missing\\uninstall.exe")));
+        let name = format!("tbxa-test-{}-launch.exe", std::process::id());
+        let file = std::env::temp_dir().join(name);
+        std::fs::write(&file, b"test").unwrap();
+        assert!(is_safe_launch_target(&file));
+        let script = file.with_extension("bat");
+        std::fs::write(&script, b"test").unwrap();
+        assert!(!is_safe_launch_target(&script));
+        let _ = std::fs::remove_file(&file);
+        let _ = std::fs::remove_file(&script);
     }
 }

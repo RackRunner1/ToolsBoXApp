@@ -514,12 +514,14 @@ fn release_file_name(url: &str, fallback: &str) -> Result<String, String> {
     let safe = !candidate.is_empty()
         && candidate != "."
         && candidate != ".."
-        && !candidate.contains('/')
-        && !candidate.contains('\\')
         && !candidate.contains("..")
-        && !candidate
+        && candidate
             .chars()
-            .any(|c| c.is_control() || c.is_whitespace());
+            .next()
+            .is_some_and(|c| c.is_ascii_alphanumeric())
+        && candidate
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | '+'));
     if !safe {
         return Err(format!("refusing unsafe release asset name: {candidate:?}"));
     }
@@ -1386,6 +1388,10 @@ mod tests {
         assert!(release_file_name("https://example.com/..", "fallback.rpm").is_err());
         assert!(release_file_name("https://example.com/a\\b.rpm", "fallback.rpm").is_err());
         assert!(release_file_name("https://example.com/bad name.rpm", "fallback.rpm").is_err());
+        assert!(release_file_name("https://example.com/app&calc.exe", "fallback.rpm").is_err());
+        assert!(release_file_name("https://example.com/app;calc.exe", "fallback.rpm").is_err());
+        assert!(release_file_name("https://example.com/app%25calc.exe", "fallback.rpm").is_err());
+        assert!(release_file_name("https://example.com/-app.rpm", "fallback.rpm").is_err());
     }
 
     #[test]
