@@ -11,10 +11,29 @@ while [ $# -gt 0 ]; do
 done
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-[ -z "$WEB_DIR" ] && WEB_DIR="$REPO_ROOT/app/web"
+if [ -z "$WEB_DIR" ]; then WEB_DIR="$REPO_ROOT/app/web"; fi
+
+command -v python3 >/dev/null 2>&1 || { echo "python3 is required to apply app changes." >&2; exit 1; }
+
+WEB_DIR="$(python3 - "$WEB_DIR" <<'PYEOF'
+import os
+import sys
+print(os.path.realpath(os.path.abspath(sys.argv[1])))
+PYEOF
+)"
+case "$WEB_DIR" in
+  "$REPO_ROOT"/*) ;;
+  *)
+    echo "Refusing to use a web directory outside the repository: $WEB_DIR" >&2
+    exit 1
+    ;;
+esac
+if [ "$WEB_DIR" = "$REPO_ROOT" ] || [ "$WEB_DIR" = "/" ]; then
+  echo "Refusing to use an unsafe web directory: $WEB_DIR" >&2
+  exit 1
+fi
 
 [ -d "$WEB_DIR" ] || { echo "Web dir is missing: '$WEB_DIR' - run first: ./scripts/prepare-web.sh" >&2; exit 1; }
-command -v python3 >/dev/null 2>&1 || { echo "python3 is required to apply app changes." >&2; exit 1; }
 
 WEB_DIR="$WEB_DIR" python3 - <<'PYEOF'
 import os

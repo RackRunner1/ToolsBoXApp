@@ -13,12 +13,38 @@ while [ $# -gt 0 ]; do
 done
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-[ -z "$CONTENTS_DIR" ] && CONTENTS_DIR="$REPO_ROOT/contents"
-[ -z "$WEB_DIR" ] && WEB_DIR="$REPO_ROOT/app/web"
+if [ -z "$CONTENTS_DIR" ]; then CONTENTS_DIR="$REPO_ROOT/contents"; fi
+if [ -z "$WEB_DIR" ]; then WEB_DIR="$REPO_ROOT/app/web"; fi
+
+if [ "$CONTENTS_DIR" = "/" ]; then
+  echo "Refusing to use / as the contents directory." >&2
+  exit 1
+fi
+if ! command -v python3 >/dev/null 2>&1; then
+  echo "python3 is required to validate the web directory." >&2
+  exit 1
+fi
+WEB_DIR="$(python3 - "$WEB_DIR" <<'PYEOF'
+import os
+import sys
+print(os.path.realpath(os.path.abspath(sys.argv[1])))
+PYEOF
+)"
+case "$WEB_DIR" in
+  "$REPO_ROOT"/*) ;;
+  *)
+    echo "Refusing to use a web directory outside the repository: $WEB_DIR" >&2
+    exit 1
+    ;;
+esac
+if [ "$WEB_DIR" = "$REPO_ROOT" ] || [ "$WEB_DIR" = "/" ]; then
+  echo "Refusing to use an unsafe web directory: $WEB_DIR" >&2
+  exit 1
+fi
 
 [ -f "$CONTENTS_DIR/index.html" ] || { echo "index.html is missing from '$CONTENTS_DIR' - run first: ./scripts/sync-contents.sh" >&2; exit 1; }
 
-rm -rf "$WEB_DIR"
+rm -rf -- "$WEB_DIR"
 mkdir -p "$WEB_DIR"
 cp -a "$CONTENTS_DIR/." "$WEB_DIR/"
 
