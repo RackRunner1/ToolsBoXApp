@@ -32,20 +32,38 @@ if [ -z "$VERSION" ] || [ -z "$TAG" ]; then
   VERSION="$(echo "$PKG_NAME" | sed -E 's/toolsboxapp-([0-9.]+)-[0-9]+-x86_64\.pkg\.tar\.zst/\1/')"
 fi
 
+if ! printf '%s' "$VERSION" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9._+-]*$' \
+  || printf '%s' "$VERSION" | grep -q '\.\.'
+then
+  echo "Invalid package version: $VERSION" >&2
+  exit 1
+fi
+if ! printf '%s' "$TAG" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9._+-]*$' \
+  || printf '%s' "$TAG" | grep -q '\.\.'
+then
+  echo "Invalid release tag: $TAG" >&2
+  exit 1
+fi
+
 echo "Updating AUR package toolsboxapp-bin to version $VERSION (tag $TAG)..."
 
 if [ -n "$PKG_PATH" ] && [ -f "$PKG_PATH" ]; then
   TAR_SHA256="$(sha256sum "$PKG_PATH" | cut -d' ' -f1)"
 else
   CHECKSUMS_URL="https://github.com/RackRunner1/ToolsBoXApp/releases/download/${TAG}/checksums.txt"
-  CHECKSUMS="$(curl -fsSL "$CHECKSUMS_URL")"
-  TAR_SHA256="$(echo "$CHECKSUMS" | grep "toolsboxapp-${VERSION}-.*-x86_64\.pkg\.tar\.zst" | head -n1 | cut -d' ' -f1)"
+  CHECKSUMS="$(curl -fsSL --proto '=https' --proto-redir '=https' "$CHECKSUMS_URL")"
+  EXPECTED_TAR="toolsboxapp-${VERSION}-1-x86_64.pkg.tar.zst"
+  TAR_SHA256="$(printf '%s\n' "$CHECKSUMS" | awk -v name="$EXPECTED_TAR" '$2 == name { print $1; exit }')"
 fi
 
 LICENSE_SHA256="$(sha256sum "$REPO_ROOT/LICENSE" | cut -d' ' -f1)"
 
-[ -n "$TAR_SHA256" ] || { echo "Could not determine SHA256 for pkg.tar.zst" >&2; exit 1; }
-[ -n "$LICENSE_SHA256" ] || { echo "Could not determine SHA256 for LICENSE" >&2; exit 1; }
+printf '%s' "$TAR_SHA256" | grep -Eq '^[0-9a-f]{64}$' \
+  || { echo "Could not determine a valid SHA256 for pkg.tar.zst" >&2; exit 1; }
+printf '%s' "$LICENSE_SHA256" | grep -Eq '^[0-9a-f]{64}$' \
+  || { echo "Could not determine a valid SHA256 for LICENSE" >&2; exit 1; }
+
+LICENSE_URL="https://raw.githubusercontent.com/RackRunner1/ToolsBoXApp/${TAG}/LICENSE"
 
 cat > "$PKGBUILD" <<EOF
 # Maintainer: RackRunner1 <https://github.com/RackRunner1>
@@ -63,7 +81,7 @@ options=('!debug')
 
 _tag="${TAG}"
 source_x86_64=("https://github.com/RackRunner1/ToolsBoXApp/releases/download/\${_tag}/toolsboxapp-\${pkgver}-\${pkgrel}-\${CARCH}.pkg.tar.zst"
-               "LICENSE::https://raw.githubusercontent.com/RackRunner1/ToolsBoXApp/main/LICENSE")
+               "LICENSE::${LICENSE_URL}")
 sha256sums_x86_64=('${TAR_SHA256}'
                   '${LICENSE_SHA256}')
 
@@ -92,7 +110,7 @@ pkgbase = toolsboxapp-bin
 	conflicts = toolsboxapp
 	options = !debug
 	source_x86_64 = https://github.com/RackRunner1/ToolsBoXApp/releases/download/${TAG}/toolsboxapp-${VERSION}-1-x86_64.pkg.tar.zst
-	source_x86_64 = LICENSE::https://raw.githubusercontent.com/RackRunner1/ToolsBoXApp/main/LICENSE
+	source_x86_64 = LICENSE::${LICENSE_URL}
 	sha256sums_x86_64 = ${TAR_SHA256}
 	sha256sums_x86_64 = ${LICENSE_SHA256}
 
