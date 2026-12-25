@@ -1,9 +1,39 @@
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 
 const FILENAME_HEADER: &str = "x-tbx-filename";
+const DEFAULT_FILE_NAME: &str = "download.bin";
+const MAX_DOWNLOAD_BYTES: usize = 256 * 1024 * 1024;
+const MAX_FILE_NAME_BYTES: usize = 255;
+const MAX_URL_BYTES: usize = 4096;
+
+/// Files saved through `save_download` during this session. `reveal_file` only
+/// accepts those paths so compromised web content cannot browse the filesystem.
+#[derive(Default)]
+pub struct SavedPaths {
+    paths: Mutex<HashSet<PathBuf>>,
+}
+
+impl SavedPaths {
+    fn canonical(path: &Path) -> PathBuf {
+        std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+    }
+
+    fn record(&self, path: &Path) {
+        let mut paths = self.paths.lock().unwrap_or_else(|error| error.into_inner());
+        paths.insert(Self::canonical(path));
+    }
+
+    fn contains(&self, path: &Path) -> bool {
+        let paths = self.paths.lock().unwrap_or_else(|error| error.into_inner());
+        paths.contains(&Self::canonical(path))
+    }
+}
 
 fn decode_component(value: &str) -> String {
     let bytes = value.as_bytes();
@@ -27,7 +57,7 @@ fn decode_component(value: &str) -> String {
 }
 
 fn file_extension(name: &str) -> Option<String> {
-    let extension = std::path::Path::new(name)
+    let extension = Path::new(name)
         .extension()
         .and_then(|extension| extension.to_str())?;
     let extension = extension.trim().to_ascii_lowercase();
@@ -39,6 +69,47 @@ fn file_extension(name: &str) -> Option<String> {
     }
 }
 
+fn sanitize_file_name(raw: &str) -> Result<String, String> {
+    let name = decode_component(raw).trim().to_string();
+    if name.is_empty() {
+        return Ok(DEFAULT_FILE_NAME.to_string());
+    }
+    let invalid = name.len() > MAX_FILE_NAME_BYTES
+        || name == "."
+        || name == ".."
+        || name.ends_with('.')
+        || name.ends_with(' ')
+        || name
+            .chars()
+            .any(|c| c.is_control() || matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|'));
+    if invalid {
+        return Err("refusing unsafe download file name".to_string());
+    }
+    Ok(name)
+}
+
+fn validate_external_url(url: &str) -> Result<(), String> {
+    if url.is_empty() || url.len() > MAX_URL_BYTES {
+        return Err("invalid URL length".to_string());
+    }
+    if url.chars().any(|c| c.is_control() || c.is_whitespace()) {
+        return Err("URL contains control or whitespace characters".to_string());
+    }
+    let allowed = if let Some(rest) = url.strip_prefix("https://") {
+        !rest.is_empty() && !rest.starts_with('/')
+    }
+    else if let Some(rest) = url.strip_prefix("mailto:") {
+        !rest.is_empty()
+    }
+    else {
+        false
+    };
+    if !allowed {
+        return Err(format!("scheme not allowed: {url}"));
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn save_download(
     app: AppHandle,
@@ -47,19 +118,22 @@ pub async fn save_download(
     let tauri::ipc::InvokeBody::Raw(data) = request.body() else {
         return Err("expected raw body for save_download".to_string());
     };
+    if data.len() > MAX_DOWNLOAD_BYTES {
+        return Err("download is too large".to_string());
+    }
     let data = data.clone();
 
-    let file_name = request
-        .headers()
-        .get(FILENAME_HEADER)
-        .and_then(|value| value.to_str().ok())
-        .map(decode_component)
-        .map(|name| name.trim().to_string())
-        .filter(|name| !name.is_empty())
-        .unwrap_or_else(|| "download.bin".to_string());
+    let file_name = match request.headers().get(FILENAME_HEADER) {
+        Some(value) => {
+            let header = value.to_str().map_err(|_| "invalid download file name".to_string())?;
+            sanitize_file_name(header)?
+        }
+        None => DEFAULT_FILE_NAME.to_string(),
+    };
 
+    let dialog_app = app.clone();
     let saved = tauri::async_runtime::spawn_blocking(move || -> Result<Option<String>, String> {
-        let mut builder = app
+        let mut builder = dialog_app
             .dialog()
             .file()
             .set_title("Save file")
@@ -72,7 +146,7 @@ pub async fn save_download(
         let chosen = builder.add_filter("All files", &["*"]).blocking_save_file();
 
         let Some(chosen) = chosen else { return Ok(None) };
-        let Some(path) = chosen.as_path().map(std::path::Path::to_path_buf) else {
+        let Some(path) = chosen.as_path().map(Path::to_path_buf) else {
             return Err("invalid location".to_string());
         };
 
@@ -82,25 +156,32 @@ pub async fn save_download(
     .await
     .map_err(|error| format!("save interrupted: {error}"))??;
 
+    if let Some(path) = saved.as_deref() {
+        app.state::<SavedPaths>().record(Path::new(path));
+    }
+
     Ok(saved)
 }
 
 #[tauri::command]
-pub fn reveal_file(path: String) -> Result<(), String> {
-    let target = std::path::PathBuf::from(&path);
+pub fn reveal_file(app: AppHandle, path: String) -> Result<(), String> {
+    let target = PathBuf::from(&path);
     if !target.is_file() {
         return Err(format!("file not found: {path}"));
     }
+    if !app.state::<SavedPaths>().contains(&target) {
+        return Err("refusing to reveal a file that was not saved by ToolsBoXApp".to_string());
+    }
     let folder = target
         .parent()
-        .map(std::path::Path::to_path_buf)
-        .unwrap_or_else(|| std::path::PathBuf::from("/"));
+        .map(Path::to_path_buf)
+        .unwrap_or_else(|| PathBuf::from("/"));
 
     open_folder(&folder)
 }
 
 #[cfg(target_os = "windows")]
-fn open_folder(folder: &std::path::Path) -> Result<(), String> {
+fn open_folder(folder: &Path) -> Result<(), String> {
     std::process::Command::new("explorer.exe")
         .arg(folder)
         .spawn()
@@ -109,7 +190,7 @@ fn open_folder(folder: &std::path::Path) -> Result<(), String> {
 }
 
 #[cfg(not(target_os = "windows"))]
-fn open_folder(folder: &std::path::Path) -> Result<(), String> {
+fn open_folder(folder: &Path) -> Result<(), String> {
     std::process::Command::new("xdg-open")
         .arg(folder)
         .spawn()
@@ -126,14 +207,7 @@ fn open_folder(folder: &std::path::Path) -> Result<(), String> {
 
 #[tauri::command]
 pub fn open_external(app: AppHandle, url: String) -> Result<(), String> {
-    let allowed = url.starts_with("https://")
-        || url.starts_with("http://")
-        || url.starts_with("mailto:");
-
-    if !allowed {
-        return Err(format!("scheme not allowed: {url}"));
-    }
-
+    validate_external_url(&url)?;
     app.opener()
         .open_url(url, None::<&str>)
         .map_err(|error| format!("cannot open URL: {error}"))
@@ -156,5 +230,32 @@ mod tests {
         assert_eq!(file_extension("archive.tar.gz").as_deref(), Some("gz"));
         assert_eq!(file_extension("no-extension"), None);
         assert_eq!(file_extension("too.longextension"), None);
+    }
+
+    #[test]
+    fn sanitizes_download_file_names() {
+        assert_eq!(sanitize_file_name("photo.png").unwrap(), "photo.png");
+        assert_eq!(sanitize_file_name("flout%C3%A9.png").unwrap(), "flouté.png");
+        assert_eq!(sanitize_file_name("   ").unwrap(), DEFAULT_FILE_NAME);
+        assert!(sanitize_file_name("../secret.txt").is_err());
+        assert!(sanitize_file_name("folder/file.txt").is_err());
+        assert!(sanitize_file_name("folder\\file.txt").is_err());
+        assert!(sanitize_file_name("bad\nname.txt").is_err());
+        assert!(sanitize_file_name("name.").is_err());
+        assert!(sanitize_file_name(&"a".repeat(MAX_FILE_NAME_BYTES + 1)).is_err());
+    }
+
+    #[test]
+    fn validates_external_urls() {
+        assert!(validate_external_url("https://example.com/page").is_ok());
+        assert!(validate_external_url("mailto:security@tbxm.org").is_ok());
+        assert!(validate_external_url("http://example.com").is_err());
+        assert!(validate_external_url("file:///etc/passwd").is_err());
+        assert!(validate_external_url("javascript:alert(1)").is_err());
+        assert!(validate_external_url("https://example.com/a b").is_err());
+        assert!(validate_external_url("https://example.com/\nNext").is_err());
+        assert!(validate_external_url("https://").is_err());
+        assert!(validate_external_url("mailto:").is_err());
+        assert!(validate_external_url(&format!("https://example.com/{}", "a".repeat(MAX_URL_BYTES))).is_err());
     }
 }

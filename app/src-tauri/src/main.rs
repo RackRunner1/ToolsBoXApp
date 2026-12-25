@@ -7,6 +7,7 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        .manage(download::SavedPaths::default())
         .invoke_handler(tauri::generate_handler![
             download::save_download,
             download::reveal_file,
