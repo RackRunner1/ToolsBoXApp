@@ -528,49 +528,60 @@ fn release_file_name(url: &str, fallback: &str) -> Result<String, String> {
     Ok(candidate.to_string())
 }
 
-fn random_bytes(bytes: &mut [u8]) -> bool {
-    #[cfg(unix)]
-    {
-        use std::io::Read;
-        if let Ok(mut file) = std::fs::File::open("/dev/urandom") {
-            return file.read_exact(bytes).is_ok();
-        }
-        false
+#[cfg(unix)]
+fn random_bytes(bytes: &mut [u8]) -> Result<(), String> {
+    use std::io::Read;
+    let mut file = std::fs::File::open("/dev/urandom")
+        .map_err(|error| format!("cannot open /dev/urandom: {error}"))?;
+    file.read_exact(bytes)
+        .map_err(|error| format!("cannot read /dev/urandom: {error}"))
+}
+
+#[cfg(windows)]
+fn random_bytes(bytes: &mut [u8]) -> Result<(), String> {
+    #[link(name = "bcrypt")]
+    extern "system" {
+        fn BCryptGenRandom(
+            algorithm: *mut std::ffi::c_void,
+            buffer: *mut u8,
+            length: u32,
+            flags: u32,
+        ) -> i32;
     }
-    #[cfg(not(unix))]
-    {
-        let _ = bytes;
-        false
+    const BCRYPT_USE_SYSTEM_PREFERRED_RNG: u32 = 0x0000_0002;
+    if bytes.len() > u32::MAX as usize {
+        return Err("random buffer is too large".to_string());
+    }
+    let status = unsafe {
+        BCryptGenRandom(
+            std::ptr::null_mut(),
+            bytes.as_mut_ptr(),
+            bytes.len() as u32,
+            BCRYPT_USE_SYSTEM_PREFERRED_RNG,
+        )
+    };
+    if status == 0 {
+        Ok(())
+    }
+    else {
+        Err(format!("BCryptGenRandom failed with status {status:#x}"))
     }
 }
 
-fn random_token(attempt: u32) -> String {
+#[cfg(not(any(unix, windows)))]
+fn random_bytes(_bytes: &mut [u8]) -> Result<(), String> {
+    Err("no OS random number generator is available on this platform".to_string())
+}
+
+fn random_token() -> Result<String, String> {
     use std::fmt::Write as _;
     let mut bytes = [0u8; 16];
-    if !random_bytes(&mut bytes) {
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|duration| duration.as_nanos())
-            .unwrap_or(0);
-        let seed = format!("{}-{}-{}", std::process::id(), now, attempt);
-        let mut state: u64 = 0xcbf29ce484222325;
-        for byte in seed.bytes() {
-            state ^= u64::from(byte);
-            state = state.wrapping_mul(0x100000001b3);
-        }
-        for (index, byte) in bytes.iter_mut().enumerate() {
-            state ^= (index as u64).wrapping_add(1);
-            state = state
-                .wrapping_mul(6364136223846793005)
-                .wrapping_add(1442695040888963407);
-            *byte = (state >> 32) as u8;
-        }
-    }
+    random_bytes(&mut bytes)?;
     let mut token = String::with_capacity(32);
     for byte in bytes {
         let _ = write!(token, "{byte:02x}");
     }
-    token
+    Ok(token)
 }
 
 #[cfg(unix)]
@@ -593,8 +604,8 @@ impl TempWorkspace {
     fn new(op: &str) -> Result<Self, String> {
         let base = std::env::temp_dir();
         let pid = std::process::id();
-        for attempt in 0..32u32 {
-            let path = base.join(format!("tbxa-{op}-{pid}-{}", random_token(attempt)));
+        for _attempt in 0..32u32 {
+            let path = base.join(format!("tbxa-{op}-{pid}-{}", random_token()?));
             match create_private_dir(&path) {
                 Ok(()) => {
                     return Ok(Self {
@@ -1446,6 +1457,16 @@ mod tests {
         assert!(release_file_name("https://example.com/app;calc.exe", "fallback.rpm").is_err());
         assert!(release_file_name("https://example.com/app%25calc.exe", "fallback.rpm").is_err());
         assert!(release_file_name("https://example.com/-app.rpm", "fallback.rpm").is_err());
+    }
+
+    #[test]
+    fn generates_random_temporary_tokens() {
+        let first = random_token().unwrap();
+        let second = random_token().unwrap();
+        assert_eq!(first.len(), 32);
+        assert!(first.bytes().all(|byte| byte.is_ascii_hexdigit()));
+        assert_eq!(second.len(), 32);
+        assert_ne!(first, second);
     }
 
     #[test]
