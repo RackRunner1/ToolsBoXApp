@@ -46,7 +46,8 @@ ARCH="x86_64"
 PKGFILE="${PKGNAME}-${VERSION}-${PKGREL}-${ARCH}.pkg.tar.zst"
 
 STAGING="$(mktemp -d "${TMPDIR:-/tmp}/arch-pkg-XXXXXX")"
-trap 'rm -rf "$STAGING"' EXIT
+PKG_LIST="$(mktemp "${TMPDIR:-/tmp}/arch-pkg-list-XXXXXX")"
+trap 'rm -rf "$STAGING" "$PKG_LIST"' EXIT
 
 dpkg-deb --fsys-tarfile "$DEB" | tar -x -C "$STAGING"
 [ -x "$STAGING/usr/bin/toolsboxapp" ] || { echo "toolsboxapp binary missing from the .deb payload." >&2; exit 1; }
@@ -83,10 +84,10 @@ tar --owner=0 --group=0 --numeric-owner \
   -cf "$OUT_DIR/$PKGFILE" -C "$STAGING" .PKGINFO "${TOPS[@]}"
 
 echo "Built: $OUT_DIR/$PKGFILE"
-tar -I unzstd -tf "$OUT_DIR/$PKGFILE" | tee /tmp/arch-pkg-list.txt
-grep -q '^\.PKGINFO$' /tmp/arch-pkg-list.txt || { echo ".PKGINFO missing from the Arch package!" >&2; exit 1; }
-grep -q 'usr/bin/tbxa$' /tmp/arch-pkg-list.txt || { echo "tbxa missing from the Arch package!" >&2; exit 1; }
-grep -q 'usr/bin/tbxm$' /tmp/arch-pkg-list.txt || { echo "tbxm missing from the Arch package!" >&2; exit 1; }
-grep -q 'usr/bin/toolsboxapp$' /tmp/arch-pkg-list.txt || { echo "app binary missing from the Arch package!" >&2; exit 1; }
-grep -q '\.desktop$' /tmp/arch-pkg-list.txt || { echo "desktop file missing from the Arch package!" >&2; exit 1; }
+tar -I unzstd -tf "$OUT_DIR/$PKGFILE" | tee "$PKG_LIST"
+grep -q '^\.PKGINFO$' "$PKG_LIST" || { echo ".PKGINFO missing from the Arch package!" >&2; exit 1; }
+grep -q 'usr/bin/tbxa$' "$PKG_LIST" || { echo "tbxa missing from the Arch package!" >&2; exit 1; }
+grep -q 'usr/bin/tbxm$' "$PKG_LIST" || { echo "tbxm missing from the Arch package!" >&2; exit 1; }
+grep -q 'usr/bin/toolsboxapp$' "$PKG_LIST" || { echo "app binary missing from the Arch package!" >&2; exit 1; }
+grep -q '\.desktop$' "$PKG_LIST" || { echo "desktop file missing from the Arch package!" >&2; exit 1; }
 echo "Arch package verified: app binary, tbxa, tbxm and desktop file present."
