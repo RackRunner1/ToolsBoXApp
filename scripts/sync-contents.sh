@@ -19,6 +19,19 @@ done
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 [ -z "$DEST" ] && DEST="$REPO_ROOT/contents"
 
+if [ -z "$DEST" ] || [ "$DEST" = "/" ]; then
+  echo "Refusing to sync into an unsafe destination: '$DEST'." >&2
+  exit 1
+fi
+if ! printf '%s' "$BRANCH" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9._/-]*$' || printf '%s' "$BRANCH" | grep -q '\.\.'; then
+  echo "Invalid branch: $BRANCH" >&2
+  exit 1
+fi
+if [ -z "$SOURCE_REPO" ] || [[ "$SOURCE_REPO" == -* ]] || printf '%s' "$SOURCE_REPO" | grep -q '[[:space:][:cntrl:]]'; then
+  echo "Invalid source repository: $SOURCE_REPO" >&2
+  exit 1
+fi
+
 SYNC_DIRS=(.assets public tools ui)
 SYNC_FILES=(index.html style.css)
 EXCLUDE_DIRS=(og .github scripts pages)
@@ -52,7 +65,7 @@ if [ -n "$SOURCE_PATH" ]; then
 else
   TMP="$(mktemp -d "${TMPDIR:-/tmp}/tbxm-src-XXXXXX")"
   echo "Cloning $SOURCE_REPO ($BRANCH) -> $TMP"
-  git clone --depth 1 --branch "$BRANCH" "$SOURCE_REPO" "$TMP" >/dev/null 2>&1 \
+  git clone --depth 1 --branch "$BRANCH" -- "$SOURCE_REPO" "$TMP" >/dev/null 2>&1 \
     || { echo "git clone failed." >&2; rm -rf "$TMP"; exit 1; }
   [ -f "$TMP/index.html" ] || { echo "The clone looks invalid: index.html is missing." >&2; rm -rf "$TMP"; exit 1; }
   SRC="$TMP"
@@ -96,9 +109,9 @@ exclude_files "${EXCLUDE_FILES[@]}"
 INFO_PATH="$DEST/.sync-info.json"
 UNCHANGED=0
 if [ -f "$INFO_PATH" ]; then
-  EXISTING_SHA="$(python3 -c "import json,sys; print(json.load(open('$INFO_PATH')).get('sourceSha',''))" 2>/dev/null || true)"
-  EXISTING_BRANCH="$(python3 -c "import json,sys; print(json.load(open('$INFO_PATH')).get('branch',''))" 2>/dev/null || true)"
-  EXISTING_REPO="$(python3 -c "import json,sys; print(json.load(open('$INFO_PATH')).get('sourceRepo',''))" 2>/dev/null || true)"
+  EXISTING_SHA="$(python3 -c "import json,sys; print(json.load(open(sys.argv[1], encoding='utf-8')).get('sourceSha',''))" "$INFO_PATH" 2>/dev/null || true)"
+  EXISTING_BRANCH="$(python3 -c "import json,sys; print(json.load(open(sys.argv[1], encoding='utf-8')).get('branch',''))" "$INFO_PATH" 2>/dev/null || true)"
+  EXISTING_REPO="$(python3 -c "import json,sys; print(json.load(open(sys.argv[1], encoding='utf-8')).get('sourceRepo',''))" "$INFO_PATH" 2>/dev/null || true)"
   if [ "$EXISTING_SHA" = "$SHA" ] && [ "$EXISTING_BRANCH" = "$BRANCH" ] && [ "$EXISTING_REPO" = "$SOURCE_REPO" ]; then
     UNCHANGED=1
   fi
@@ -107,16 +120,31 @@ fi
 if [ "$UNCHANGED" -eq 1 ]; then
   echo ".sync-info.json unchanged (same source commit)."
 else
+  RESOLVED_PATH=""
   if [ -n "$SOURCE_PATH" ]; then
     RESOLVED_PATH="$(cd "$SOURCE_PATH" && pwd)"
-    SOURCE_PATH_JSON="\"$RESOLVED_PATH\""
-  else
-    SOURCE_PATH_JSON="null"
   fi
   SYNCED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-  cat > "$INFO_PATH" <<EOF
-{"source": "RackRunner1/ToolsBoXMachine", "sourceRepo": "$SOURCE_REPO", "sourcePath": $SOURCE_PATH_JSON, "sourceSha": "$SHA", "branch": "$BRANCH", "syncedAtUtc": "$SYNCED_AT"}
-EOF
+  python3 - "$INFO_PATH" "$SOURCE_REPO" "$SHA" "$BRANCH" "$SYNCED_AT" "$RESOLVED_PATH" <<'PYEOF'
+import json
+import os
+import sys
+
+info_path, source_repo, source_sha, branch, synced_at, source_path = sys.argv[1:7]
+data = {
+    "source": "RackRunner1/ToolsBoXMachine",
+    "sourceRepo": source_repo,
+    "sourcePath": source_path or None,
+    "sourceSha": source_sha,
+    "branch": branch,
+    "syncedAtUtc": synced_at,
+}
+tmp_path = info_path + ".tmp"
+with open(tmp_path, "w", encoding="utf-8", newline="\n") as handle:
+    json.dump(data, handle, ensure_ascii=False, separators=(",", ":"))
+    handle.write("\n")
+os.replace(tmp_path, info_path)
+PYEOF
 fi
 
 FILE_COUNT="$(find "$DEST" -type f | wc -l | tr -d ' ')"
