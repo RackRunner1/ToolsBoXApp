@@ -327,6 +327,33 @@ WEB_DIR="$WEB_DIR" python3 - <<'PYEOF'
 import os
 import re
 
+path = os.path.join(os.environ["WEB_DIR"], "tools", "stopwatch", "stopwatch.html")
+if not os.path.isfile(path):
+    print("(skipped) tools/stopwatch/stopwatch.html not found in the web copy.")
+    raise SystemExit(0)
+
+with open(path, encoding="utf-8") as f:
+    raw = f.read()
+
+new = re.sub(
+    r'\s*<section\b[^>]*class="[^"]*\bstopwatch-info-wrap\b[^"]*"[^>]*>.*?</section\s*>',
+    "",
+    raw,
+    flags=re.IGNORECASE | re.DOTALL,
+)
+
+if new == raw:
+    print("stopwatch: SEO content card not found, nothing to do.")
+else:
+    with open(path, "w", encoding="utf-8", newline="") as f:
+        f.write(new)
+    print("stopwatch: SEO content card removed.")
+PYEOF
+
+WEB_DIR="$WEB_DIR" python3 - <<'PYEOF'
+import os
+import re
+
 path = os.path.join(os.environ["WEB_DIR"], "index.html")
 if not os.path.isfile(path):
     print("(skipped) index.html not found in the web copy.")
