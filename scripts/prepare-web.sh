@@ -24,22 +24,34 @@ if ! command -v python3 >/dev/null 2>&1; then
   echo "python3 is required to validate the web directory." >&2
   exit 1
 fi
-WEB_DIR="$(python3 - "$WEB_DIR" <<'PYEOF'
+WEB_DIR="$(python3 - "$REPO_ROOT" "$WEB_DIR" <<'PYEOF'
 import os
 import sys
-print(os.path.realpath(os.path.abspath(sys.argv[1])))
+
+repo_root = os.path.realpath(os.path.abspath(sys.argv[1]))
+web_dir = os.path.realpath(os.path.abspath(sys.argv[2]))
+
+def is_inside(child, parent):
+    child_n = os.path.normcase(child)
+    parent_n = os.path.normcase(parent)
+    try:
+        return os.path.commonpath([child_n, parent_n]) == parent_n
+    except ValueError:
+        return False
+
+if web_dir == repo_root or not is_inside(web_dir, repo_root):
+    print(f"Refusing to use a web directory outside the repository: {web_dir}", file=sys.stderr)
+    sys.exit(1)
+if web_dir == "/" or web_dir == os.path.abspath(os.sep):
+    print(f"Refusing to use an unsafe web directory: {web_dir}", file=sys.stderr)
+    sys.exit(1)
+print(web_dir)
 PYEOF
 )"
-case "$WEB_DIR" in
-  "$REPO_ROOT"/*) ;;
-  *)
-    echo "Refusing to use a web directory outside the repository: $WEB_DIR" >&2
-    exit 1
-    ;;
-esac
-if [ "$WEB_DIR" = "$REPO_ROOT" ] || [ "$WEB_DIR" = "/" ]; then
-  echo "Refusing to use an unsafe web directory: $WEB_DIR" >&2
-  exit 1
+# Git Bash/MSYS reports POSIX paths while native Python resolves Windows paths;
+# convert back so the rest of the script uses shell-friendly paths.
+if command -v cygpath >/dev/null 2>&1; then
+  WEB_DIR="$(cygpath -u "$WEB_DIR")"
 fi
 
 [ -f "$CONTENTS_DIR/index.html" ] || { echo "index.html is missing from '$CONTENTS_DIR' - run first: ./scripts/sync-contents.sh" >&2; exit 1; }
