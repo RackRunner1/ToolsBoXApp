@@ -14,6 +14,8 @@ const TBXM_ENCRYPTED_MAGIC = "TBXM2";
 const PRIVACY_KEY = "tbxm_notes_privacy";
 const PRIVACY_CHECK_TEXT = "tbxm-notes-check";
 const PBKDF2_ITERATIONS = 600000;
+const PASSWORD_RETRY_DELAY_MS = 1000;
+const MIN_PASSWORD_LENGTH = 8;
 
 const FOLDER_ICON = `<svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>`;
 const CHEVRON_ICON = `<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>`;
@@ -91,6 +93,14 @@ const elements = {
   passwordPromptError: document.getElementById("password-prompt-error"),
   passwordPromptCancel: document.getElementById("password-prompt-cancel"),
   passwordPromptConfirm: document.getElementById("password-prompt-confirm"),
+  passwordMigrationModal: document.getElementById("password-migration-modal"),
+  passwordMigrationTitle: document.getElementById("password-migration-title"),
+  passwordMigrationMessage: document.getElementById("password-migration-message"),
+  passwordMigrationInput: document.getElementById("password-migration-input"),
+  passwordMigrationConfirm: document.getElementById("password-migration-confirm-input"),
+  passwordMigrationError: document.getElementById("password-migration-error"),
+  passwordMigrationCancel: document.getElementById("password-migration-cancel"),
+  passwordMigrationSubmit: document.getElementById("password-migration-submit"),
   incognitoBlockedModal: document.getElementById("incognito-blocked-modal"),
   incognitoBlockedOk: document.getElementById("incognito-blocked-ok"),
 };
@@ -113,6 +123,9 @@ let passwordState = null;
 let persistQueue = Promise.resolve();
 let passwordPromptSubmit = null;
 let passwordPromptDismissable = true;
+let passwordPromptAttemptId = 0;
+let passwordNextAttemptAt = 0;
+let passwordMigrationOnSuccess = null;
 
 function getContent() {
   return elements.contentInput.value;
@@ -169,8 +182,30 @@ function showUnlockPrompt() {
       const key = meta ? await verifyPassword(password, meta) : null;
       if (!key) return "Wrong password";
       passwordState = { key, salt: meta.salt };
-      locked = false;
       await loadAll();
+      if (password.length < MIN_PASSWORD_LENGTH) {
+        showPasswordMigrationModal({
+          title: "Update your password",
+          message:
+            "Your password is shorter than 8 characters. Choose a new password with at least 8 characters. If you forget it, your data cannot be recovered.",
+          onSuccess: async (newPassword) => {
+            locked = false;
+            try {
+              await enablePassword(newPassword);
+            } catch (e) {
+              locked = true;
+              throw e;
+            }
+            renderPrivacyState();
+            renderList();
+            finishInit();
+            showNotification("Password updated");
+          },
+        });
+        return null;
+      }
+      locked = false;
+      renderList();
       finishInit();
       return null;
     }
@@ -371,10 +406,16 @@ function createFolderGroup(folder) {
   header.setAttribute("aria-expanded", String(!folder.collapsed));
   header.tabIndex = 0;
   header.draggable = true;
-  header.innerHTML = `
-    <span class="folder-chevron">${CHEVRON_ICON}</span>
-    <span class="folder-name">${escapeHTML(folder.name)}</span>
-  `;
+
+  const chevron = document.createElement("span");
+  chevron.className = "folder-chevron";
+  chevron.innerHTML = CHEVRON_ICON;
+
+  const folderName = document.createElement("span");
+  folderName.className = "folder-name";
+  folderName.textContent = typeof folder.name === "string" ? folder.name : "";
+
+  header.append(chevron, folderName);
 
   header.addEventListener("click", () => toggleFolder(folder.id));
   header.addEventListener("keydown", (e) => {
@@ -422,18 +463,29 @@ function createNoteItem(note) {
     month: "short", day: "numeric", year: "numeric",
   });
 
-  item.innerHTML = `
-    <div class="note-item-title">${escapeHTML(note.title) || "Untitled Note"}</div>
-    <div class="note-tooltip">
-      <div class="note-tooltip-preview">${escapeHTML(preview)}</div>
-      <div class="note-tooltip-dates">
-        <span>Created: ${createdDate}</span>
-        <span>Modified: ${modifiedDate}</span>
-      </div>
-    </div>
-  `;
+  const title = document.createElement("div");
+  title.className = "note-item-title";
+  title.textContent =
+    (typeof note.title === "string" ? note.title : "") || "Untitled Note";
 
-  const tooltip = item.querySelector(".note-tooltip");
+  const tooltip = document.createElement("div");
+  tooltip.className = "note-tooltip";
+
+  const tooltipPreview = document.createElement("div");
+  tooltipPreview.className = "note-tooltip-preview";
+  tooltipPreview.textContent = typeof preview === "string" ? preview : "";
+
+  const tooltipDates = document.createElement("div");
+  tooltipDates.className = "note-tooltip-dates";
+
+  const created = document.createElement("span");
+  created.textContent = `Created: ${createdDate}`;
+  const modified = document.createElement("span");
+  modified.textContent = `Modified: ${modifiedDate}`;
+  tooltipDates.append(created, modified);
+  tooltip.append(tooltipPreview, tooltipDates);
+
+  item.append(title, tooltip);
   let tooltipTimer = null;
 
   item.addEventListener("click", () => selectNote(note.id));
@@ -477,24 +529,6 @@ function createNoteItem(note) {
 
 function hideTooltips() {
   document.querySelectorAll(".note-tooltip.visible").forEach((t) => t.classList.remove("visible"));
-}
-
-function escapeHTML(str) {
-  if (str === null || str === undefined) return "";
-  return String(str).replace(/[&<>"']/g, (ch) => {
-    switch (ch) {
-      case "&":
-        return "&amp;";
-      case "<":
-        return "&lt;";
-      case ">":
-        return "&gt;";
-      case '"':
-        return "&quot;";
-      default:
-        return "&#39;";
-    }
-  });
 }
 
 function selectNote(id) {
@@ -1252,13 +1286,59 @@ function renderPrivacyState() {
 }
 
 function validatePassword(password) {
-  if (password.length < 4) return "Password must be at least 4 characters";
+  if (password.length < MIN_PASSWORD_LENGTH) {
+    return `Password must be at least ${MIN_PASSWORD_LENGTH} characters`;
+  }
   if (/\s/.test(password)) return "Password cannot contain spaces";
   return null;
 }
 
 function setModalError(el, message) {
   el.textContent = message || "";
+}
+
+function showPasswordMigrationModal({ title, message, onSuccess, cancellable = false }) {
+  passwordMigrationOnSuccess = onSuccess;
+  elements.passwordMigrationTitle.textContent = title;
+  elements.passwordMigrationMessage.textContent = message;
+  elements.passwordMigrationCancel.style.display = cancellable ? "" : "none";
+  elements.passwordMigrationInput.value = "";
+  elements.passwordMigrationConfirm.value = "";
+  elements.passwordMigrationSubmit.disabled = false;
+  setModalError(elements.passwordMigrationError, "");
+  elements.passwordMigrationModal.classList.add("show");
+  elements.passwordMigrationInput.focus();
+}
+
+function hidePasswordMigrationModal() {
+  passwordMigrationOnSuccess = null;
+  elements.passwordMigrationModal.classList.remove("show");
+  elements.passwordMigrationInput.value = "";
+  elements.passwordMigrationConfirm.value = "";
+}
+
+async function submitPasswordMigration() {
+  if (elements.passwordMigrationSubmit.disabled) return;
+  const onSuccess = passwordMigrationOnSuccess;
+  if (!onSuccess) return;
+  const password = elements.passwordMigrationInput.value;
+  const error =
+    validatePassword(password) ||
+    (password !== elements.passwordMigrationConfirm.value ? "Passwords do not match" : null);
+  if (error) {
+    setModalError(elements.passwordMigrationError, error);
+    return;
+  }
+
+  elements.passwordMigrationSubmit.disabled = true;
+  try {
+    await onSuccess(password);
+    hidePasswordMigrationModal();
+  } catch (e) {
+    console.error("Failed to update password", e);
+    setModalError(elements.passwordMigrationError, "Could not update the password");
+    elements.passwordMigrationSubmit.disabled = false;
+  }
 }
 
 function showSetPasswordModal() {
@@ -1298,11 +1378,13 @@ async function submitSetPassword() {
 }
 
 function showPasswordPrompt({ title, message, confirmLabel = "Confirm", dismissable = true }, onSubmit) {
+  passwordPromptAttemptId++;
   passwordPromptSubmit = onSubmit;
   passwordPromptDismissable = dismissable;
   elements.passwordPromptTitle.textContent = title;
   elements.passwordPromptMessage.textContent = message;
   elements.passwordPromptConfirm.textContent = confirmLabel;
+  elements.passwordPromptConfirm.disabled = false;
   elements.passwordPromptCancel.style.display = dismissable ? "" : "none";
   elements.passwordPromptInput.value = "";
   setModalError(elements.passwordPromptError, "");
@@ -1311,14 +1393,24 @@ function showPasswordPrompt({ title, message, confirmLabel = "Confirm", dismissa
 }
 
 function hidePasswordPrompt() {
+  passwordPromptAttemptId++;
   elements.passwordPromptModal.classList.remove("show");
+  elements.passwordPromptConfirm.disabled = false;
   passwordPromptSubmit = null;
 }
 
 async function submitPasswordPrompt() {
   const submit = passwordPromptSubmit;
-  if (!submit) return;
+  if (!submit || elements.passwordPromptConfirm.disabled) return;
+  const attemptId = ++passwordPromptAttemptId;
   elements.passwordPromptConfirm.disabled = true;
+
+  const cooldown = passwordNextAttemptAt - Date.now();
+  if (cooldown > 0) {
+    await new Promise((resolve) => setTimeout(resolve, cooldown));
+    if (attemptId !== passwordPromptAttemptId) return;
+  }
+
   let error = null;
   try {
     error = await submit(elements.passwordPromptInput.value);
@@ -1326,10 +1418,15 @@ async function submitPasswordPrompt() {
     console.error("Password prompt failed", e);
     error = "Something went wrong";
   }
-  elements.passwordPromptConfirm.disabled = false;
+  if (attemptId !== passwordPromptAttemptId) return;
+
   if (error) {
     setModalError(elements.passwordPromptError, error);
     elements.passwordPromptInput.select();
+    passwordNextAttemptAt = Date.now() + PASSWORD_RETRY_DELAY_MS;
+    await new Promise((resolve) => setTimeout(resolve, PASSWORD_RETRY_DELAY_MS));
+    if (attemptId !== passwordPromptAttemptId) return;
+    elements.passwordPromptConfirm.disabled = false;
   } else {
     hidePasswordPrompt();
   }
@@ -1362,14 +1459,30 @@ function requestEncryptedImport(text) {
       confirmLabel: "Open",
     },
     async (password) => {
-      const key = await deriveKey(password, base64ToBytes(envelope.salt));
+      const envelopeSalt = base64ToBytes(envelope.salt);
+      const key = await deriveKey(password, envelopeSalt);
       let json;
       try {
         json = await decryptText(envelope, key);
       } catch {
         return "Wrong password";
       }
-      requestImport(parseImportJson(json), { key, salt: envelope.salt });
+      const data = parseImportJson(json);
+      if (password.length < MIN_PASSWORD_LENGTH) {
+        showPasswordMigrationModal({
+          title: "Update file password",
+          message:
+            "This file is protected by a password shorter than 8 characters. Choose a new password with at least 8 characters. If you forget it, your data cannot be recovered.",
+          cancellable: true,
+          onSuccess: async (newPassword) => {
+            const salt = crypto.getRandomValues(new Uint8Array(16));
+            const newKey = await deriveKey(newPassword, salt);
+            requestImport(data, { key: newKey, salt: bytesToBase64(salt) });
+          },
+        });
+        return null;
+      }
+      requestImport(data, { key, salt: envelope.salt });
       return null;
     }
   );
@@ -1717,6 +1830,21 @@ function setupEventListeners() {
   });
   closeOnBackdropClick(elements.passwordPromptModal, () => {
     if (passwordPromptDismissable) hidePasswordPrompt();
+  });
+
+  elements.passwordMigrationCancel.addEventListener("click", hidePasswordMigrationModal);
+  elements.passwordMigrationSubmit.addEventListener("click", submitPasswordMigration);
+  elements.passwordMigrationInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      elements.passwordMigrationConfirm.focus();
+    }
+  });
+  elements.passwordMigrationConfirm.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      submitPasswordMigration();
+    }
   });
 
   elements.incognitoBlockedOk.addEventListener("click", hideIncognitoBlockedModal);
